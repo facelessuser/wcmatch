@@ -2120,6 +2120,27 @@ class TestGlobMatchSpecial(unittest.TestCase):
         self.assertEqual(count('**/a.*/**/x', glob.DOTMATCH), 1)
         self.assertEqual(count('**/*.*/**/x', glob.DOTMATCH), 2)  # The first star is atomic as well
 
+        # With `NODOTDIR`, a wildcard cannot match `.` or `..` either, so a `globstar` can absorb all that it matches.
+        nodot = glob.DOTMATCH | glob.NODOTDIR
+        for pattern in (
+            '**/.*/**/x', '**/.?/**/x', '**/..*/**/x', '**/\\.*/**/x', '**/.[a.]/**/x', '**/.?(a)/**/x', '**/.a*/**/x'
+        ):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(count(pattern, nodot), 1)
+                self.assertEqual(count(pattern, glob.NODOTDIR), 1)
+
+        # A group with an alternative that starts with a dot can be atomic when `DOTMATCH` lets a `globstar` absorb the
+        # hidden names it matches, and `NODOTDIR` stops it from matching `.` and `..`.
+        for pattern in (
+            '**/@(a|.h)/**/x', '**/?(.)a/**/x', '**/@(a|\\.h)/**/x', '**/@(a|@(b|.h))/**/x', '**/@(b|.*)/**/x'
+        ):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(count(pattern, nodot), 1)
+                self.assertEqual(count(pattern, glob.NODOTDIR), 0)
+                self.assertEqual(count(pattern, glob.DOTMATCH), 0)
+        self.assertEqual(count('**/a/**/@(b|.c)/**/d/**/x', nodot), 3)
+        self.assertEqual(count('**/@(a|b)/**/@(c|.d)/**/x', nodot), 2)
+
         # The `globstar`s that are atomic do not wrap the pieces of the text that follows the last one.
         regex = glob.translate('**/src/**/test/**/*.py', flags=flags)[0][0]
         self.assertTrue(regex.endswith('(?:^|[/]+)(?=[^/.])[^/]*?\\.py[/]*?)$'))
@@ -2159,6 +2180,8 @@ class TestGlobMatchSpecial(unittest.TestCase):
         for flags in (
             base,
             base | glob.DOTMATCH,
+            base | glob.NODOTDIR,
+            base | glob.DOTMATCH | glob.NODOTDIR,
             base | glob.IGNORECASE,
             base | glob.MATCHBASE,
             base | glob.GLOBSTARLONG | glob.FOLLOW,
@@ -2258,6 +2281,32 @@ class TestGlobMatchSpecial(unittest.TestCase):
         ):
             with self.subTest(pattern=pattern, path=path, dotmatch=True):
                 self.assertEqual(glob.globmatch(path, pattern, flags=flags | glob.DOTMATCH), expected)
+
+        # With `NODOTDIR`, wildcards cannot match `.` and `..`, but they still match hidden names a `globstar` absorbs,
+        # and a literal `..` still matches.
+        for pattern, path, expected in (
+            ('**/.*/**/x', '.a/./x', False),
+            ('**/.*/**/x', '.a/../x', False),
+            ('**/.*/**/x', 'a/./x', False),
+            ('**/.*/**/x', './.a/x', False),
+            ('**/.*/**/x', '.a/.b/x', True),
+            ('**/.*/**/x', '.a/.b/.c/x', True),
+            ('**/.*/**/x', 'a/b/x', False),
+            ('**/.?/**/x', '.a/../x', False),
+            ('**/..*/**/x', '.a/../x', False),
+            ('**/\\.*/**/x', '.a/./x', False),
+            ('**/.?(a)/**/x', '.a/./x', False),
+            ('**/.a*/**/x', 'a/.ab/x', True),
+            ('**/@(a|.h)/**/x', 'a/.h/x', True),
+            ('**/@(a|.h)/**/x', 'a/./x', False),
+            ('**/@(b|.*)/**/x', 'a/../x', False),
+            ('**/@(b|.*)/**/x', '.a/.b/x', True),
+            ('**/../**/x', 'a/../x', True)
+        ):
+            with self.subTest(pattern=pattern, path=path, nodotdir=True):
+                self.assertEqual(
+                    glob.globmatch(path, pattern, flags=flags | glob.DOTMATCH | glob.NODOTDIR), expected
+                )
 
     def test_glob_parsing_nix(self):
         """Test wildcard parsing."""
@@ -3155,6 +3204,24 @@ class TestPerformance(unittest.TestCase):
             start = time.perf_counter()
             self.assertFalse(glob.globmatch(path, pattern, flags=flags))
             self.assertLess(time.perf_counter() - start, 2)
+
+    def test_performance_globstars_with_dot_wildcards_and_nodotdir(self):
+        """Test performance of multiple globstars separated by wildcards that start with a dot with `NODOTDIR`."""
+
+        flags = glob.GLOBSTAR | glob.EXTGLOB | glob.DOTMATCH | glob.NODOTDIR | glob.FORCEUNIX
+        path = ('.a/' * 1000)[:2876] + 'x.txt'
+
+        for pattern in (
+            '**/.*/**/.*/**/*.py',
+            '**/.*/**/.*/**/.*/**/*.py',
+            '**/.?/**/.[a-z]/**/.*/**/*.py',
+            '**/@(.a|src)/**/@(.a|lib)/**/@(.a|test)/**/*.py'
+        ):
+            start = time.perf_counter()
+            self.assertFalse(glob.globmatch(path, pattern, flags=flags))
+            self.assertLess(time.perf_counter() - start, 2)
+
+        self.assertTrue(glob.globmatch(path[:-5] + 'x.py', '**/.*/**/.*/**/*.py', flags=flags))
 
     def test_performance_consecutive_stars(self):
         """Test performance of multiple stars separated by literals."""

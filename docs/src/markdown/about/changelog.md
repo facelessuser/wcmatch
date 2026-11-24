@@ -2,12 +2,15 @@
 
 ## Unreleased
 
--   **FIX**: Fix patterns with several `GLOBSTAR` stars, e.g. `**/src/**/test/**/*.py`, backtracking superlinearly
-    when a long path does not match, taking seconds for a path of a few kilobytes. The text between two `**` is now
-    matched once, as a single `*` already is, including with `REALPATH`. This includes stars, number ranges, and
-    extended glob groups between the `**`. Text that can match a name a `**` cannot, such as a hidden name from a group
-    with an alternative that starts with a dot, e.g. `@(src|.cache)`, or `.` and `..` from `.*` with `DOTMATCH`, is not
-    affected by this. The `GLOBSTAR` flag is now listed in the security considerations.
+-   **FIX**: Fix a pattern with several `**` (`GLOBSTAR`) and text between them, e.g. `**/src/**/test/**/*.py`, taking
+    seconds to reject a long path that does not match, as the time grew quickly with every `**`. The text between two
+    `**` is now only matched once, as it already was for a single `*`, so the time grows linearly with the length of
+    the path. This includes stars, number ranges, and extended glob groups between the `**`, and it applies to
+    `REALPATH` as well. Some cases are not improved, as the text can match a name that a `**` cannot: a group with an
+    alternative that starts with a dot, e.g. `@(src|.cache)`, a wildcard like `.*` that can match `.` and `..` with
+    `DOTMATCH`, and, with `REALPATH`, a path that exists and crosses a symlink. Enabling `NODOTDIR` along with
+    `DOTMATCH` avoids the cases that involve `.` and `..`. The `GLOBSTAR` flag is now listed in the security
+    considerations.
 -   **FIX**: Fix an `EXTGLOB` group that can match nothing, e.g. `*(a)`, `?(a)`, or `@(a|)`, matching an empty path
     component, which a `*` does not. For instance, `src/*(a)` matched `src/` and `src/*(a)/x` matched `src//x`, so
     `globmatch` with `REALPATH` matched a directory like `src` for `*/*(a)` where `glob` did not.

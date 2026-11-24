@@ -63,7 +63,7 @@ $ pip install wcmatch
 
 ## Security Considerations
 
-Wildcard Match makes globing with regular expressions easier and allows translation of the more simple, path-centric
+Wildcard Match makes globbing with regular expressions easier and allows translation of the more simple, path-centric
 syntax of glob patterns to regular expression for the purpose of iterating and matching file systems.
 
 Regular expression engines like those in JavaScript, Python, Java, etc. choose compatibility and expressiveness over
@@ -87,7 +87,7 @@ based issues. Often, the more powerful and expressive the feature, the more susc
     `(...)+`, `(...)*`, `(...)?`, etc.). Extended glob patterns allow for more complex combinations without expanding a
     pattern into multiple patterns, but with this expressiveness comes the increased possibility of creating patterns
     that could cause overlapping alternations and/or catastrophic backtracking. The same rules for crafting good regular
-    expression groups should be applied to extend glob patterns in the form: `@(...)`, `+(...)`, `*(...)`, `?(...)`, and
+    expression groups should be applied to extended glob patterns in the form: `@(...)`, `+(...)`, `*(...)`, `?(...)`, and
     `!(...)`.
 
     Scanning for potential pattern overlaps within extended glob patterns would be very expensive and error prone to
@@ -95,23 +95,44 @@ based issues. Often, the more powerful and expressive the feature, the more susc
     behavior is optional and does not need to be enabled.
 
     Additionally, `!(...)` is a pattern that _mostly_ follows Bash, and it requires complex processing and regular
-    expressions to get as close as we do. Most practical cases, usage should be fine, but overly complex patterns,
-    paired with other bad performing patterns, such as "greedy" ones.
+    expressions to get as close as we do. In most practical cases, usage should be fine, but overly complex patterns,
+    paired with other badly performing patterns, such as "greedy" ones, can be slow.
 
--   The `GLOBSTAR` flag allows `**` to match any number of directories. A pattern with several `**`, such as
-    `**/src/**/test/**/*.py`, can take a long time to reject a long path, as each `**` can match in many ways and the
-    time grows with every `**` the pattern has. We reduce this when the text between two `**` is made of literal
-    characters, `?`, character classes, `*`, number ranges, and extended glob groups, as that text only needs to be
-    found once. We cannot when it can match a name that a `**` cannot match in its place: a hidden name, like an
-    extended glob group with an alternative that starts with a dot, e.g. `**/@(src|.cache)/**/test/**/*.py`, or `.` and
-    `..` with `DOTMATCH`, like `.*`, e.g. `**/.*/**/test/**/*.py`. When matching real files with `REALPATH`, a path that
-    a `**` crosses a symlink in is matched again without this reduction, as a different way to match it may avoid the
-    symlink. Be thoughtful about using many `**` when matching untrusted paths.
+-   The `GLOBSTAR` flag allows `**` to match any number of directories. When a pattern has several `**` with text
+    between them, such as `**/src/**/test/**/*.py`, and a long path does not match it, the regular expression engine
+    may try every way of splitting the path between the `**` before it gives up. Each `**` can multiply the work by
+    the length of the path, so the time to decide that a path does not match can grow very quickly.
+
+    To avoid this, the text between two `**` is only searched for once when that is enough. This is the case when the
+    text is made of literal characters, `?`, character classes, `*`, number ranges, and extended glob groups. With
+    these, it does not matter how many `**` a pattern has, and the time grows linearly with the length of the path.
+
+    This is not enough when the text can match a name that a `**` cannot match in its place, so the first place the
+    text matches may not be the one that lets the rest of the pattern match:
+
+    -   An extended group with an alternative that starts with a dot, such as `**/@(src|.cache)/**/test/**/*.py`, can
+        match a hidden name. A `**` cannot match a hidden name unless `DOTMATCH` is enabled. A literal dot, such as
+        `**/.cache/**/test/**/*.py`, is not affected, as it can only match a hidden name.
+    -   With `DOTMATCH`, a wildcard that starts with a dot, such as `.*` in `**/.*/**/test/**/*.py`, can match `.` and
+        `..`, which a `**` never matches.
+    -   With `REALPATH`, a path that exists and crosses a symlink inside a `**` is matched a second time without this
+        shortcut, as a different way of splitting the path may avoid the symlink.
+
+    The first two cases are avoided by enabling `NODOTDIR` along with `DOTMATCH`. A wildcard can then no longer match
+    `.` and `..`, and a `**` can match every other name that the text can. Without `DOTMATCH`, a `**` still cannot match
+    a hidden name, so an extended group with an alternative that starts with a dot is still affected.
+
+    In the cases that remain, the time to reject a path grows as a power of the length of the path. Every `**` that is
+    followed by text from the cases above adds one to the power, wherever it is in the pattern, and other `**` in the
+    pattern do not change that. With one such `**`, the time grows with the square of the length of the path, which is
+    cheap even for a path of a few kilobytes. With two or more, a path of a few kilobytes can take many seconds, and
+    every one added makes it much worse. With `REALPATH`, every `**` counts. If untrusted paths are matched with
+    patterns like these, limit the length of the paths, use at most one such `**` in a pattern, or both.
 
 Not all potential performance issues are specifically related to ReDoS.
 
--   The `BRACES` flag is very powerful and functionally different than extended glob patterns. Instead of using regular
-    expression branching logic via groups,`BRACES` allows a user to quickly transform a single pattern into multiple,
+-   The `BRACE` flag is very powerful and functionally different than extended glob patterns. Instead of using regular
+    expression branching logic via groups, `BRACE` allows a user to quickly transform a single pattern into multiple,
     separate pattern combinations. With this power, a single pattern may expand into 10, 100, or even 10000 patterns.
     Each pattern must be iterated separately. This explosion in patterns is extremely useful if used thoughtfully, but
     can also impact performance at undesirable times if used carelessly.

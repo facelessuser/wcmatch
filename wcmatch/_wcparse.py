@@ -1071,6 +1071,9 @@ class WcParse(Generic[AnyStr]):
         self.leading_globstar = None  # type: tuple[int, str, str] | None
         self.anchor = bool(flags & _ANCHOR)
         self.nodotdir = bool(flags & NODOTDIR)
+        # With `DOTMATCH`, wildcards that start with a dot can match `.` and `..`, which a `globstar` cannot absorb,
+        # unless `NODOTDIR` stops them
+        self.match_dots = self.dot and not self.nodotdir
         self.numrange = bool(flags & NUMRANGE)
         self.capture = self.translate and bool(flags & CAPTURE)
         self.case_sensitive = get_case(flags)
@@ -2472,15 +2475,16 @@ class WcParse(Generic[AnyStr]):
             index = i.index
 
             # With `DOTMATCH`, a component of dots followed by something that can match nothing or a dot, like `.*`, can
-            # match `.` and `..`, which a `globstar` cannot absorb
-            dots = self.globstar_dots and self.dot
+            # match `.` and `..`, which a `globstar` cannot absorb, unless `NODOTDIR` is enabled
+            dots = self.globstar_dots and self.match_dots
             self.globstar_dots = c == '.' and (self.globstar_dots or self.after_start)
             if dots and c in '*?[<':
                 self.globstar_atomic = False
 
             if self.extend and c in EXT_TYPES and self.parse_extend(c, i, current, True):
-                # A group with an alternative that starts with a dot can match a hidden name, which a `globstar` cannot
-                if self.group_has_dot or dots:
+                # A group with an alternative that starts with a dot can match a hidden name, which a `globstar` cannot,
+                # unless `DOTMATCH` lets it and `NODOTDIR` keeps the group from matching `.` and `..`
+                if (self.group_has_dot and not (self.dot and self.nodotdir)) or dots:
                     self.globstar_atomic = False
                 self.update_dir_state()
                 continue
