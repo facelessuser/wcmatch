@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+-   **FIX**: Fix patterns with several `GLOBSTAR` stars, e.g. `**/src/**/test/**/*.py`, backtracking superlinearly
+    when a long path does not match, taking seconds for a path of a few kilobytes. The text between two `**` is now
+    matched once, as a single `*` already is, including with `REALPATH`. This includes stars, number ranges, and
+    extended glob groups between the `**`. Text that can match a name a `**` cannot, such as a hidden name from a group
+    with an alternative that starts with a dot, e.g. `@(src|.cache)`, or `.` and `..` from `.*` with `DOTMATCH`, is not
+    affected by this. The `GLOBSTAR` flag is now listed in the security considerations.
 -   **FIX**: Fix an `EXTGLOB` group that can match nothing, e.g. `*(a)`, `?(a)`, or `@(a|)`, matching an empty path
     component, which a `*` does not. For instance, `src/*(a)` matched `src/` and `src/*(a)/x` matched `src//x`, so
     `globmatch` with `REALPATH` matched a directory like `src` for `*/*(a)` where `glob` did not.

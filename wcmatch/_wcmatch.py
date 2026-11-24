@@ -51,15 +51,22 @@ def _forbid_globstar_links(pattern: Pattern[AnyStr], prefixes: tuple[AnyStr, ...
 
     Each prefix is the text before the name of a symlink in the file name. A `globstar` is not allowed to consume a
     character that follows exactly that text, which keeps it from consuming that symlink.
+
+    Atomic groups are removed, as a `globstar` that may not consume a symlink may need to give up text that the first
+    match of the text between two `globstar`s left to it. Without the restriction, they find the same matches.
     """
 
     if isinstance(pattern.pattern, bytes):
         mark = GSTAR_MARK.encode('latin-1')  # type: Any
+        atomic = b'(?>'  # type: Any
+        plain = b'(?:'  # type: Any
         forbid = b''.join(b'(?<!\\A' + re.escape(p) + b')' for p in prefixes)  # type: Any
     else:
         mark = GSTAR_MARK
+        atomic = '(?>'
+        plain = '(?:'
         forbid = ''.join(r'(?<!\A' + re.escape(p) + ')' for p in prefixes)
-    return re.compile(pattern.pattern.replace(mark, forbid), pattern.flags)
+    return re.compile(pattern.pattern.replace(atomic, plain).replace(mark, forbid), pattern.flags)
 
 
 def root_is_dir(root: AnyStr | None, dir_fd: int | None = None) -> bool:

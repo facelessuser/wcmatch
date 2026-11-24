@@ -5,7 +5,9 @@ import pytest
 import copy
 import re
 import os
+import random
 import sys
+import time
 import wcmatch.glob as glob
 import wcmatch._wcparse as _wcparse
 import wcmatch._wcmatch as _wcmatch
@@ -297,6 +299,39 @@ def test_symlink_matched_by_non_globstar(tmp_path, as_bytes, pattern):
 
 
 @pytest.mark.parametrize('as_bytes', [False, True])
+@pytest.mark.parametrize(
+    'pattern',
+    ['**/src/**/test/**/*.css', '**/src/**/te?t/**/*.css', '**/@(src)/**/test/**/*.css']
+)
+def test_symlink_matched_by_literal_after_globstar(tmp_path, as_bytes, pattern):
+    """
+    A symlink can be matched by the text between `globstar`s, even if an earlier match leaves it to a `globstar`.
+
+    The first `src` is not the one to use, as the `globstar` after it may not consume the symlink named `src`.
+    """
+
+    real = tmp_path / 'src' / 'real' / 'test'
+    real.mkdir(parents=True)
+    (real / 'app.css').write_text('')
+    try:
+        (tmp_path / 'src' / 'src').symlink_to(tmp_path / 'src' / 'real', target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip('Directory symlinks are unavailable')
+
+    filename = 'src/src/test/app.css'
+    root = str(tmp_path)
+    if as_bytes:
+        pattern = os.fsencode(pattern)
+        filename = os.fsencode(filename)
+        root = os.fsencode(root)
+
+    flags = glob.GLOBSTAR | glob.EXTGLOB
+    assert os.path.normpath(filename) in glob.glob(pattern, root_dir=root, flags=flags)
+    assert glob.globmatch(filename, pattern, root_dir=root, flags=flags | glob.REALPATH)
+    assert glob.globfilter([filename], pattern, root_dir=root, flags=flags | glob.REALPATH) == [filename]
+
+
+@pytest.mark.parametrize('as_bytes', [False, True])
 def test_symlink_not_matched_when_globstar_must_traverse(tmp_path, as_bytes):
     """Trying other ways to split the path must not match a symlink that only a globstar could consume."""
 
@@ -572,6 +607,66 @@ def test_empty_component_consistent_between_glob_and_globmatch(tmp_path):
                 p for p in paths if glob.globmatch(p, pattern, root_dir=root, flags=flags | glob.REALPATH)
             }
             assert matched == expected, (pattern, flags)
+
+
+def test_symlinks_consistent_between_glob_and_globmatch_literals(tmp_path):
+    """
+    `glob` and `globmatch` with `REALPATH` agree with literals, that are also symlinks, between `globstar`s.
+
+    `glob` finds every way a pattern can match, while a regular expression takes the first way, so this has to match
+    again when a symlink is in the way, without the atomic groups that keep `globstar`s from matching in many ways.
+    """
+
+    for d in ('src/real/test/dist', 'src/other/test', 'src/real/src/test'):
+        (tmp_path / d).mkdir(parents=True)
+    for f in ('src/real/test/app.css', 'src/real/test/dist/x.css', 'src/other/test/y.css', 'src/real/src/test/z.css'):
+        (tmp_path / f).write_text('')
+    try:
+        (tmp_path / 'src' / 'src').symlink_to('real', target_is_directory=True)
+        # A relative target must use the OS separator, or Windows cannot resolve it
+        (tmp_path / 'src' / 'real' / 'test' / 'test').symlink_to(
+            os.path.join('..', '..', 'other', 'test'), target_is_directory=True
+        )
+        (tmp_path / 'src' / 'real' / 'dist').symlink_to(os.path.join('test', 'dist'), target_is_directory=True)
+        (tmp_path / 'top').symlink_to('src', target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip('Directory symlinks are unavailable')
+
+    root = str(tmp_path)
+    paths = sorted(
+        os.path.relpath(os.path.join(base, name), root)
+        for base, dirs, files in os.walk(root, followlinks=True)
+        for name in dirs + files
+    )
+    patterns = [
+        '**/src/**/test/**/*.css', '**/src/**/test/**', '**/src/**/test/**/dist/**/*.css', 'top/**/src/**/*.css',
+        '**/test/**/test/**/*.css', '**/src/**/src/**/test/**/*.css', '**/s?c/**/t[e]st/**', '**/src/**/dist/**/*.css',
+        '**/src/**/dist/**/', '**/*/**/test/**/*.css', '**/src/*/test/**/*.css', '**/*/**/*/**/*.css',
+        '**/s*c/**/te*t/**', '**/@(src|a)/**/@(test|dist)/**/*.css', '**/!(real)/**/test/**/*.css',
+        '**/@(src|.h)/**/test/**'
+    ]
+    for flags in (glob.GLOBSTAR, glob.GLOBSTAR | glob.FOLLOW, glob.GLOBSTAR | glob.GLOBSTARLONG | glob.FOLLOW):
+        for pattern in patterns:
+            expected = {os.path.normpath(p) for p in glob.glob(pattern, root_dir=root, flags=flags)}
+            matched = {
+                p for p in paths if glob.globmatch(p, pattern, root_dir=root, flags=flags | glob.REALPATH)
+            }
+            assert matched == expected, (pattern, flags)
+
+
+def test_realpath_atomic_globstars_removed_when_forbidding_symlinks():
+    """The first match for a path uses atomic `globstar`s, but matching around a symlink does not."""
+
+    regex = _wcparse.compile(
+        ['**/src/**/test/**/*.css'], glob._flag_transform(glob.GLOBSTAR | glob.REALPATH), 1000
+    )._include[0]
+    assert regex.pattern.count('(?>') == 2
+    assert regex.pattern.count(_wcmatch.GSTAR_MARK) == 3
+
+    forbidden = _wcmatch._forbid_globstar_links(regex, ('src/',))
+    assert '(?>' not in forbidden.pattern
+    assert _wcmatch.GSTAR_MARK not in forbidden.pattern
+    assert forbidden.pattern.count(r'(?<!\Asrc/)') == 3
 
 
 @pytest.mark.parametrize('pattern', ['**', '***'])
@@ -1965,6 +2060,205 @@ class TestGlobMatchSpecial(unittest.TestCase):
         self.assertNotIn('(?<=^)$', translate('*', glob.MATCHBASE))
         self.assertEqual(translate('*/*.py').count('(?<=^)$'), 1)
 
+    def test_atomic_globstars_translate(self):
+        """Test that a `globstar` followed by another `globstar` is atomic along with the text between them."""
+
+        flags = self.flags | glob.FORCEUNIX
+
+        def count(pattern, extra=0):
+            return glob.translate(pattern, flags=flags | extra)[0][0].count('(?>')
+
+        # The last `globstar` is never atomic, as what follows it may need it to match more.
+        self.assertEqual(count('**/src/**/test/**/*.py'), 2)
+        self.assertEqual(count('**/src/**/test/**'), 2)
+        self.assertEqual(count('**/src/**/test/**/dist/**/*.js'), 3)
+        self.assertEqual(count('src/**/test/**/*.py'), 1)
+        self.assertEqual(count('**/src/**/*.py'), 1)
+        self.assertEqual(count('**/s?c/**/t[e]st/**/*'), 2)
+        self.assertEqual(count('a/**/b'), 0)
+        self.assertEqual(count('**/src/'), 0)
+        self.assertEqual(count('**/src/**/**/test'), 1)
+
+        # Stars and number ranges only match within a path component, so the text between `globstar`s can be atomic.
+        self.assertEqual(count('**/src/*/test/**/*.py'), 1)
+        self.assertEqual(count('**/src/**/te*st/**/*.py'), 2)
+        self.assertEqual(count('**/*/**/*/**'), 2)
+        self.assertEqual(count('**/*/**/*/**/*.py'), 2)
+        self.assertEqual(count('**/<1-9>/**/x', glob.NUMRANGE), 1)
+        self.assertEqual(count('**/a<1-9>b/**/<1-9>/**/x', glob.NUMRANGE), 2)
+        self.assertEqual(count('**/<1-9>/**/x'), 1)
+
+        # So do extended glob groups, as they cannot match a path separator.
+        self.assertEqual(count('**/@(a|b)/**/c'), 1)
+        self.assertEqual(count('**/a/**/@(b|c)'), 1)
+        self.assertEqual(count('**/!(a)/**/c'), 1)
+        self.assertEqual(count('**/+(a|b)*/**/?(c)/**/d'), 2)
+        self.assertEqual(count('**/@(a|[.]b)/**/c'), 1)
+
+        # A `globstar` cannot absorb a hidden name, so it cannot be atomic if what follows it can match one, as a group
+        # can with an alternative that starts with a dot. This includes a dot that is escaped, or in a group.
+        self.assertEqual(count('**/@(a|.h)/**/x'), 0)
+        self.assertEqual(count('**/?(.)a/**/x'), 0)
+        self.assertEqual(count('**/@(a|\\.h)/**/x'), 0)
+        self.assertEqual(count('**/@(a|@(b|.h))/**/x'), 0)
+        self.assertEqual(count('**/a/**/@(b|.c)/**/d/**/x'), 2)
+        self.assertEqual(count('**/@(a|b)/**/@(c|.d)/**/x'), 1)
+
+        # With `DOTMATCH` a `globstar` can absorb a hidden name, but not `.` or `..`, which a component of dots followed
+        # by a wildcard can match, such as `.*`.
+        self.assertEqual(count('**/.*/**/x'), 1)
+        self.assertEqual(count('**/.*/**/x', glob.DOTMATCH), 0)
+        self.assertEqual(count('**/.?/**/x', glob.DOTMATCH), 0)
+        self.assertEqual(count('**/..*/**/x', glob.DOTMATCH), 0)
+        self.assertEqual(count('**/\\.*/**/x', glob.DOTMATCH), 0)
+        self.assertEqual(count('**/.[a.]/**/x', glob.DOTMATCH), 0)
+        self.assertEqual(count('**/.?(a)/**/x', glob.DOTMATCH), 0)
+        self.assertEqual(count('**/.a*/**/x', glob.DOTMATCH), 1)
+        self.assertEqual(count('**/.a/**/x', glob.DOTMATCH), 1)
+        self.assertEqual(count('**/..a/**/x', glob.DOTMATCH), 1)
+        self.assertEqual(count('**/[.]*/**/x', glob.DOTMATCH), 1)
+        self.assertEqual(count('**/a.*/**/x', glob.DOTMATCH), 1)
+        self.assertEqual(count('**/*.*/**/x', glob.DOTMATCH), 2)  # The first star is atomic as well
+
+        # The `globstar`s that are atomic do not wrap the pieces of the text that follows the last one.
+        regex = glob.translate('**/src/**/test/**/*.py', flags=flags)[0][0]
+        self.assertTrue(regex.endswith('(?:^|[/]+)(?=[^/.])[^/]*?\\.py[/]*?)$'))
+        self.assertEqual(regex.count('(?>'), 2)
+
+    def test_atomic_globstars_equivalence(self):
+        """Test that atomic `globstar`s match what the same expression without atomic groups does."""
+
+        rng = random.Random(7)
+        parts = [
+            '**', '**', '**', '***', 'src', 'test', 'a', 's?c', '[!b]st', '.hidden', '*', '*.py', '@(src|a)', 'a*',
+            '*a*', '<1-10>', 'a<0-9>', '?*', '+(a/)b', '@(a|.h)', '?(.)a', '+(a|b)', '!(a)*', '!(.h)', '@(a*|b)*', '.*',
+            '.?', '..*', '\\.*', '.a*'
+        ]
+        names = [
+            'src', 'test', 'a', 'b.py', '.hidden', 'Src', 'test.py', 'src.x', 'xsrc', '..', '.', 'x', '1', '10', '03',
+            '11', 'a5', 'ba', 'ab'
+        ]
+        patterns = [
+            '**/src/**/test/**/*.py',
+            '**/src/**/test/**/dist/**/*.js',
+            '**/src/**/**/test/**',
+            '***/src/**/test/**/*',
+            '**/src/***/test/**/*.py',
+            '**/*/**/*/**',
+            '**/*/**/*/**/*.py',
+            '**/src/*/test/**/*.py',
+            '**/<1-10>/**/<1-10>/**/x',
+            '**/@(src|a)/**/@(test|x.js)/**/*.py',
+            '**/@(a|.hidden)/**/x',
+            '**/!(a)/**/!(src)/**/x'
+        ]
+        while len(patterns) < 60:
+            patterns.append('/'.join(rng.choice(parts) for _ in range(rng.randint(2, 7))))
+
+        base = glob.GLOBSTAR | glob.EXTGLOB | glob.FORCEUNIX | glob.NUMRANGE
+        for flags in (
+            base,
+            base | glob.DOTMATCH,
+            base | glob.IGNORECASE,
+            base | glob.MATCHBASE,
+            base | glob.GLOBSTARLONG | glob.FOLLOW,
+            base | glob.REALPATH,
+            glob.GLOBSTAR | glob.EXTGLOB | glob.FORCEWIN
+        ):
+            for pattern in patterns:
+                regex = glob.translate(pattern, flags=flags)[0][0]
+                atomic = re.compile(regex)
+                plain = re.compile(regex.replace('(?>', '(?:'))
+                for _ in range(40):
+                    path = '/'.join(rng.choice(names) for _ in range(rng.randint(1, 9)))
+                    if flags & glob.FORCEWIN:
+                        path = path.replace('/', rng.choice(['/', '\\']))
+                    with self.subTest(pattern=pattern, path=path, flags=flags):
+                        a, b = atomic.match(path), plain.match(path)
+                        self.assertEqual(bool(a), bool(b))
+                        if a and b:
+                            self.assertEqual(a.groups(), b.groups())
+
+    def test_atomic_globstars_matches(self):
+        """Test that the text between `globstar`s can repeat in a path, and that the match is still found."""
+
+        flags = self.flags | glob.FORCEUNIX
+
+        for pattern, path, expected in (
+            ('**/src/**/test/**/*.py', 'src/src/test/test/a.py', True),
+            ('**/src/**/test/**/*.py', 'a/src/b/src/c/test/d/test/e/f.py', True),
+            ('**/src/**/test/**/*.py', 'test/src/a.py', False),
+            ('**/src/**/test/**/*.py', 'src/test/a.txt', False),
+            ('**/src/**/test/**/*.py', 'xsrc/test/a.py', False),
+            ('**/src/**/test/**/*.py', 'src/xtest/a.py', False),
+            ('**/src/**/test/**/*.py', 'src/test/.hidden/a.py', False),
+            ('**/src/**/test/**/*.py', 'src/.hidden/test/a.py', False),
+            ('**/src/**/test/**/*.py', 'src/.hidden/src/test/a.py', False),
+            ('**/src/**/test/**/*.py', 'src/test/src/test/a.py', True),
+            ('src/**/test/**/*.py', 'src/a/test/b/c.py', True),
+            ('**/s?c/**/t[e]st/**', 'a/src/b/test/c', True),
+            ('**/src/**/**/test/**/x', 'src/a/b/test/c/x', True),
+            ('**/*/**/*/**', 'a/b/c', True),
+            ('**/*/**/*/**', 'a/b', False),
+            ('**/*/**/*/**', 'a', False),
+            ('**/*/**/*/**', '.a/b/c', False),
+            ('**/*/**/*/**', 'a/b/c/d', True),
+            ('**/*/**/*/**', 'a/.b/c/d', False),
+            ('**/*/**/*/**/*.py', 'a/b/c/d.py', True),
+            ('**/*/**/*/**/*.py', 'a/b/c/d.txt', False),
+            ('**/src/*/test/**/*.py', 'x/src/a/test/b.py', True),
+            ('**/src/*/test/**/*.py', 'src/src/src/test/test/b.py', True),
+            ('**/src/*/test/**/*.py', 'src/test/b.py', False),
+            ('**/src/*/test/**/*.py', 'src/a/b/test/c.py', False),
+            ('**/src/*/test/**/*.py', 'src/.a/test/c.py', False),
+            ('**/te*st/**/*x/**/y', 'a/test/b/ax/c/y', True),
+            ('**/te*st/**/*x/**/y', 'a/tesst/b/ax/c/tesst/y', True),
+            ('**/te*st/**/*x/**/y', 'a/tesst/b/ax/c/tesst/z', False),
+            ('**/te*st/**/*x/**/y', 'a/tesst/test/x/y', True),
+            ('**/<1-10>/**/<20-30>/**/x', 'a/05/b/25/c/x', True),
+            ('**/<1-10>/**/<20-30>/**/x', 'a/11/b/25/c/x', False),
+            ('**/<1-10>/**/<20-30>/**/x', 'a/1/1/10/b/30/x', True),
+            ('**/<1-10>/**/<20-30>/**/x', '25/1/x', False),
+            ('**/@(src|a)/**/@(test|x)/**/y', 'b/a/src/c/x/y', True),
+            ('**/@(src|a)/**/@(test|x)/**/y', 'b/a/src/c/z/y', False),
+            ('**/@(a|.h)/**/x', 'a/.h/x', True),
+            ('**/@(a|.h)/**/x', 'a/b/.h/x', True),
+            ('**/@(a|.h)/**/x', 'a/.i/x', False),
+            ('**/?(.)a/**/x', 'a/.a/x', True),
+            ('**/?(.)a/**/x', 'b/a/x', True),
+            ('**/?(.)a/**/x', 'b/.b/a/x', False),
+            ('**/+(.|a)b/**/x', 'a/.b/x', True),
+            ('**/@(a|[.]h)/**/x', 'a/.h/x', False),
+            ('**/!(a)/**/!(b)/**/x', 'c/d/x', True),
+            ('**/!(a)/**/!(b)/**/x', 'a/b/x', False),
+            ('**/!(a)/**/!(b)/**/x', 'a/c/b/x', False),
+            ('**/!(a)/**/!(b)/**/x', 'a/c/d/x', True)
+        ):
+            with self.subTest(pattern=pattern, path=path):
+                self.assertEqual(glob.globmatch(path, pattern, flags=flags | glob.NUMRANGE), expected)
+
+        self.assertTrue(glob.globmatch('src/.hidden/test/a.py', '**/src/**/test/**/*.py', flags=flags | glob.DOTMATCH))
+
+        # With `DOTMATCH`, `.*` can match `.` and `..`, which a `globstar` cannot, and hidden names, which it can.
+        for pattern, path, expected in (
+            ('**/.*/**/x', '.a/./x', True),
+            ('**/.*/**/x', '.a/../x', True),
+            ('**/.*/**/x', '.a/.b/x', True),
+            ('**/.*/**/x', 'a/./x', True),
+            ('**/.*/**/x', 'a/b/x', False),
+            ('**/.?/**/x', '.a/../x', True),
+            ('**/..*/**/x', '.a/../x', True),
+            ('**/\\.*/**/x', '.a/./x', True),
+            ('**/.?(a)/**/x', '.a/./x', True),
+            ('**/.a*/**/x', '.ab/./x', False),
+            ('**/.a*/**/x', 'a/.ab/x', True),
+            ('**/[.]*/**/x', 'a/.b/x', True),
+            ('**/@(a|.h)/**/x', 'a/.h/x', True),
+            ('**/@(a|.h)/**/x', 'a/./x', False)
+        ):
+            with self.subTest(pattern=pattern, path=path, dotmatch=True):
+                self.assertEqual(glob.globmatch(path, pattern, flags=flags | glob.DOTMATCH), expected)
+
     def test_glob_parsing_nix(self):
         """Test wildcard parsing."""
 
@@ -2825,6 +3119,42 @@ class TestPerformance(unittest.TestCase):
         """Test performance of of specific cases."""
 
         self.assertTrue(glob.globmatch('@(' * 900, "@(" * 900, flags=glob.E))
+
+    def test_performance_consecutive_globstars(self):
+        """Test performance of multiple globstars separated by literals in a path that is not matched."""
+
+        flags = glob.GLOBSTAR | glob.FORCEUNIX
+        path = ('src/test/dist/' * 300)[:2876] + 'x.txt'
+
+        for pattern in (
+            '**/src/**/test/**/*.py',
+            '**/src/**/test/**/dist/**/*.js',
+            '**/src/**/test/**/dist/**/**/*.js'
+        ):
+            start = time.perf_counter()
+            self.assertFalse(glob.globmatch(path, pattern, flags=flags))
+            self.assertLess(time.perf_counter() - start, 2)
+
+        self.assertTrue(glob.globmatch(path[:-5] + 'x.js', '**/src/**/test/**/dist/**/*.js', flags=flags))
+
+    def test_performance_globstars_with_stars_and_number_ranges(self):
+        """Test performance of multiple globstars separated by stars or number ranges in a path that is not matched."""
+
+        flags = glob.GLOBSTAR | glob.FORCEUNIX | glob.NUMRANGE
+        path = ('src/12/test/' * 300)[:2876] + 'x.txt'
+
+        for pattern in (
+            '**/*/**/*/**/*.py',
+            '**/*/**/*/**/*/**/*.py',
+            '**/src/*/test/**/dist/**/*.js',
+            '**/<1-20>/**/<1-20>/**/<1-20>/**/*.py',
+            '**/s*c/**/t*t/**/<1-20>/**/*.py',
+            '**/@(src|lib)/**/@(test|spec)/**/@(12|13)/**/*.py',
+            '**/+(s|r)*/**/!(xyz)/**/?(1)2/**/*.py'
+        ):
+            start = time.perf_counter()
+            self.assertFalse(glob.globmatch(path, pattern, flags=flags))
+            self.assertLess(time.perf_counter() - start, 2)
 
     def test_performance_consecutive_stars(self):
         """Test performance of multiple stars separated by literals."""

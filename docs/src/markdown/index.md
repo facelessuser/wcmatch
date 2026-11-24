@@ -98,6 +98,16 @@ based issues. Often, the more powerful and expressive the feature, the more susc
     expressions to get as close as we do. Most practical cases, usage should be fine, but overly complex patterns,
     paired with other bad performing patterns, such as "greedy" ones.
 
+-   The `GLOBSTAR` flag allows `**` to match any number of directories. A pattern with several `**`, such as
+    `**/src/**/test/**/*.py`, can take a long time to reject a long path, as each `**` can match in many ways and the
+    time grows with every `**` the pattern has. We reduce this when the text between two `**` is made of literal
+    characters, `?`, character classes, `*`, number ranges, and extended glob groups, as that text only needs to be
+    found once. We cannot when it can match a name that a `**` cannot match in its place: a hidden name, like an
+    extended glob group with an alternative that starts with a dot, e.g. `**/@(src|.cache)/**/test/**/*.py`, or `.` and
+    `..` with `DOTMATCH`, like `.*`, e.g. `**/.*/**/test/**/*.py`. When matching real files with `REALPATH`, a path that
+    a `**` crosses a symlink in is matched again without this reduction, as a different way to match it may avoid the
+    symlink. Be thoughtful about using many `**` when matching untrusted paths.
+
 Not all potential performance issues are specifically related to ReDoS.
 
 -   The `BRACES` flag is very powerful and functionally different than extended glob patterns. Instead of using regular
