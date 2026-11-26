@@ -113,14 +113,16 @@ based issues. Often, the more powerful and expressive the feature, the more susc
     -   An extended group with an alternative that starts with a dot, such as `**/@(src|.cache)/**/test/**/*.py`, can
         match a hidden name. A `**` cannot match a hidden name unless `DOTMATCH` is enabled. A literal dot, such as
         `**/.cache/**/test/**/*.py`, is not affected, as it can only match a hidden name.
+    -   A dot that follows only groups that can match nothing, such as `**/?(a).git/**/test/**/*.py`, is affected in the
+        same way without `DOTMATCH`, as `?(a).git` matches both `a.git` and the hidden name `.git`.
     -   With `DOTMATCH`, a wildcard that starts with a dot, such as `.*` in `**/.*/**/test/**/*.py`, can match `.` and
         `..`, which a `**` never matches.
     -   With `REALPATH`, a path that exists and crosses a symlink inside a `**` is matched a second time without this
         shortcut, as a different way of splitting the path may avoid the symlink.
 
-    The first two cases are avoided by enabling `NODOTDIR` along with `DOTMATCH`. A wildcard can then no longer match
+    The first three cases are avoided by enabling `NODOTDIR` along with `DOTMATCH`. A wildcard can then no longer match
     `.` and `..`, and a `**` can match every other name that the text can. Without `DOTMATCH`, a `**` still cannot match
-    a hidden name, so an extended group with an alternative that starts with a dot is still affected.
+    a hidden name, so the first two cases still apply.
 
     In the cases that remain, the time to reject a path grows as a power of the length of the path. Every `**` that is
     followed by text from the cases above adds one to the power, wherever it is in the pattern, and other `**` in the

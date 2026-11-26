@@ -1086,8 +1086,9 @@ class WcParse(Generic[AnyStr]):
         self.globstar_index = -1
         self.globstar_atomic = True
         self.globstar_spans = []  # type: list[tuple[int, int]]
-        # If the path component being parsed is made of dots so far
+        # If the path component being parsed is only dots so far, and if it is only groups that can match nothing so far
         self.globstar_dots = False
+        self.globstar_skippable = False
         self.flags = flags
         self.inv_ext = 0
         self.tail_id = 0
@@ -2443,6 +2444,7 @@ class WcParse(Generic[AnyStr]):
         self.globstar_atomic = True
         self.globstar_spans = []
         self.globstar_dots = False
+        self.globstar_skippable = False
 
         root_specified = False
         has_drive = False
@@ -2482,12 +2484,24 @@ class WcParse(Generic[AnyStr]):
 
             # With `DOTMATCH`, a component of dots followed by something that can match nothing or a dot, like `.*`, can
             # match `.` and `..`, which a `globstar` cannot absorb, unless `NODOTDIR` is enabled
-            dots = self.globstar_dots and self.match_dots
-            self.globstar_dots = c == '.' and (self.globstar_dots or self.after_start)
+            prior_dots = self.globstar_dots
+            dots = prior_dots and self.match_dots
+            self.globstar_dots = c == '.' and (prior_dots or self.after_start)
             if dots and c in '*?[<':
                 self.globstar_atomic = False
 
+            # Without `DOTMATCH`, a dot after only groups that can match nothing, like `?(a).b`, can start a hidden
+            # name, which a `globstar` cannot absorb, while the same component can also match a name that it can
+            skippable = self.globstar_skippable
+            self.globstar_skippable = False
+            if skippable and c == '.' and not self.dot:
+                self.globstar_atomic = False
+
+            after_start = self.after_start
             if self.extend and c in EXT_TYPES and self.parse_extend(c, i, current, True):
+                self.globstar_skippable = (
+                    (skippable or after_start) and isinstance(current[-1], ExtGroup) and current[-1].optional
+                )
                 # A group with an alternative that starts with a dot can match a hidden name, which a `globstar` cannot,
                 # unless `DOTMATCH` lets it and `NODOTDIR` keeps the group from matching `.` and `..`
                 if (self.group_has_dot and not (self.dot and self.nodotdir)) or dots:
@@ -2526,6 +2540,9 @@ class WcParse(Generic[AnyStr]):
                         self.matchbase = False
                     current.append(value)
                 except DotException:
+                    # The dot is parsed next, as if it had not been escaped
+                    self.globstar_dots = prior_dots
+                    self.globstar_skippable = skippable
                     continue
                 except StopIteration:
                     # Escapes nothing, ignore

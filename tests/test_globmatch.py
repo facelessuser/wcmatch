@@ -2190,6 +2190,32 @@ class TestGlobMatchSpecial(unittest.TestCase):
         self.assertEqual(count('**/a/**/@(b|.c)/**/d/**/x', nodot), 3)
         self.assertEqual(count('**/@(a|b)/**/@(c|.d)/**/x', nodot), 2)
 
+        # Without `DOTMATCH`, a dot after only groups that can match nothing can start a hidden name, while the same
+        # component can match a name that a `globstar` can absorb.
+        for pattern in (
+            '**/?(a).b/**/x', '**/*(a).b/**/x', '**/?(a)?(b).c/**/x', '**/?(a|b)\\.c/**/x', '**/?(?(a)).b/**/x',
+            '**/*(?).b/**/x', '**/c/?(a).b/**/x'
+        ):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(count(pattern), 0)
+                self.assertEqual(count(pattern, glob.NODOTDIR), 0)
+                self.assertEqual(count(pattern, glob.DOTMATCH), 1)
+
+        # A dot that cannot start a name, or that follows a group that has to match something, does not matter.
+        for pattern in (
+            '**/a?(b).c/**/x', '**/?(a)b.c/**/x', '**/@(a).b/**/x', '**/+(a).b/**/x', '**/?(a)[.]b/**/x',
+            '**/?(a)/.b/**/x', '**/?(a)b/**/.c/**/x'
+        ):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(count(pattern), pattern.count('**') - 1)
+
+        # An escaped dot is a dot, so a component of dots is still tracked.
+        for pattern in ('**/.\\.*/**/x', '**/\\.\\.*/**/x', '**/.\\.?(a)/**/x', '**/.\\.@(a|)/**/x'):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(count(pattern, glob.DOTMATCH), 0)
+                self.assertEqual(count(pattern, nodot), 1)
+                self.assertEqual(count(pattern), 1)
+
         # The `globstar`s that are atomic do not wrap the pieces of the text that follows the last one.
         regex = glob.translate('**/src/**/test/**/*.py', flags=flags)[0][0]
         self.assertTrue(regex.endswith('(?:^|[/]+)(?=[^/.])[^/]*?\\.py[/]*?)$'))
@@ -2251,6 +2277,29 @@ class TestGlobMatchSpecial(unittest.TestCase):
                         if a and b:
                             self.assertEqual(a.groups(), b.groups())
 
+    def test_atomic_globstars_equivalence_with_dots(self):
+        """Test every short path against patterns where a component may or may not start with a dot."""
+
+        names = ['a', 'b', '.', '..', '.a', 'a.a', '..a', 'x']
+        paths = ['/'.join(p) for n in range(2, 5) for p in itertools.product(names, repeat=n)]
+        base = self.flags | glob.FORCEUNIX | glob.EXTGLOB
+
+        for flags in (base, base | glob.DOTMATCH, base | glob.NODOTDIR, base | glob.DOTMATCH | glob.NODOTDIR):
+            for pattern in (
+                '**/?(a).a/**',
+                '**/*(a).a/**/x',
+                '**/?(a|b)\\.a/**/x',
+                '**/?(a)?(b).?/**/x',
+                '**/.\\.*/**',
+                '**/\\.\\.*/**/x',
+                '**/.\\.?(a)/**/x'
+            ):
+                with self.subTest(pattern=pattern, flags=flags):
+                    regex = glob.translate(pattern, flags=flags)[0][0]
+                    atomic = re.compile(regex)
+                    plain = re.compile(regex.replace('(?>', '(?:'))
+                    self.assertEqual([p for p in paths if bool(atomic.match(p)) != bool(plain.match(p))], [])
+
     def test_atomic_globstars_matches(self):
         """Test that the text between `globstar`s can repeat in a path, and that the match is still found."""
 
@@ -2300,6 +2349,11 @@ class TestGlobMatchSpecial(unittest.TestCase):
             ('**/?(.)a/**/x', 'b/a/x', True),
             ('**/?(.)a/**/x', 'b/.b/a/x', False),
             ('**/+(.|a)b/**/x', 'a/.b/x', True),
+            ('**/?(a).git/**/x', 'a.git/.git/x', True),
+            ('**/*(a).git/**/x', 'a.git/.git/x', True),
+            ('**/?(a|b)?(c)\\.git/**/x', 'a.git/.git/x', True),
+            ('**/?(a).git/**/x', '.git/a/x', True),
+            ('**/?(a).git/**/x', '.a/.git/x', False),
             ('**/@(a|[.]h)/**/x', 'a/.h/x', False),
             ('**/!(a)/**/!(b)/**/x', 'c/d/x', True),
             ('**/!(a)/**/!(b)/**/x', 'a/b/x', False),
@@ -2321,6 +2375,9 @@ class TestGlobMatchSpecial(unittest.TestCase):
             ('**/.?/**/x', '.a/../x', True),
             ('**/..*/**/x', '.a/../x', True),
             ('**/\\.*/**/x', '.a/./x', True),
+            ('**/.\\.*/**/x', '..a/../x', True),
+            ('**/\\.\\.*/**/x', '..a/../x', True),
+            ('**/.\\.?(a)/**/x', '..a/../x', True),
             ('**/.?(a)/**/x', '.a/./x', True),
             ('**/.a*/**/x', '.ab/./x', False),
             ('**/.a*/**/x', 'a/.ab/x', True),

@@ -7,10 +7,10 @@
     `**` is now only matched once, as it already was for a single `*`, so the time grows linearly with the length of
     the path. This includes stars, number ranges, and extended glob groups between the `**`, and it applies to
     `REALPATH` as well. Some cases are not improved, as the text can match a name that a `**` cannot: a group with an
-    alternative that starts with a dot, e.g. `@(src|.cache)`, a wildcard like `.*` that can match `.` and `..` with
-    `DOTMATCH`, and, with `REALPATH`, a path that exists and crosses a symlink. Enabling `NODOTDIR` along with
-    `DOTMATCH` avoids the cases that involve `.` and `..`. The `GLOBSTAR` flag is now listed in the security
-    considerations.
+    alternative that starts with a dot, e.g. `@(src|.cache)`, a dot after only groups that can match nothing, e.g.
+    `?(a).git`, a wildcard like `.*` that can match `.` and `..` with `DOTMATCH`, and, with `REALPATH`, a path that
+    exists and crosses a symlink. Enabling `NODOTDIR` along with `DOTMATCH` avoids all of these except the symlink
+    case. The `GLOBSTAR` flag is now listed in the security considerations.
 -   **FIX**: Fix a pattern with several `*` failing to match when a number range (`NUMRANGE`) with no upper bound
     follows one of them, e.g. `*<5->*0` did not match `100`. This was a regression introduced in 11.2. Such a range now
     tries the shortest number first, so with `CAPTURE`, the text may be divided differently between a group that holds
