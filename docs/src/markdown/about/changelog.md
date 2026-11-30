@@ -4,6 +4,9 @@
 
 -   **FIX**: `fnmatch` allows inputs of `pathlib` objects, so fix typing to reflect that.
 -   **FIX**: Improve typing for filter functions.
+-   **FIX**: Improve `glob` performance with `GLOBSTAR`. A directory is no longer searched again for every way a
+    pattern can reach it, which was very slow for patterns with more than one `**`, e.g. `**/*/**/*.py`. The results
+    are unchanged, including how often each is returned with `NOUNIQUE`, but they may be returned in a different order.
 -   **FIX**: Fix a pattern with several `*` failing to match when a number range (`NUMRANGE`) with no upper bound
     follows one of them, e.g. `*<5->*0` did not match `100`. This was a regression introduced in 11.2. Such a range now
     tries the shortest number first, so with `CAPTURE`, the text may be divided differently between a group that holds

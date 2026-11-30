@@ -9,6 +9,7 @@ made difference in implementation.
 3. We escape with backslashes not `[]`.
 4. A Window's path separator will be two backslashes in a pattern due to escape logic, not one.
 """
+import collections
 import contextlib
 from wcmatch import glob
 from wcmatch import pathlib
@@ -2145,3 +2146,63 @@ class TestInputTypes(unittest.TestCase):
         """Test empty patterns with current working directory."""
 
         self.assertEqual(glob.glob([], root_dir='.'), [])
+
+
+@pytest.mark.parametrize('as_bytes', [False, True])
+@pytest.mark.parametrize(
+    'pattern,expected',
+    [
+        ('**/*/**/*.txt', {'a/a/x.txt': 2, 'a/a/a/x.txt': 3}),
+        ('**/a/**/*.txt', {'a/a/x.txt': 2, 'a/a/a/x.txt': 3}),
+        ('**/*/**/*/**/*.txt', {'a/a/x.txt': 1, 'a/a/a/x.txt': 3}),
+        (
+            '**/a/**',
+            {
+                'a/': 1, 'a/a': 1, 'a/a/': 1, 'a/a/x.txt': 2, 'a/a/a': 2, 'a/a/a/': 1, 'a/a/a/x.txt': 3
+            }
+        ),
+        ('**/*/**/../x.txt', {'a/a/a/../x.txt': 3})
+    ]
+)
+def test_overlapping_globstar_results(tmp_path, as_bytes, pattern, expected):
+    """A result is unique by default, otherwise it is returned once for each way the pattern matches it."""
+
+    (tmp_path / 'a' / 'a' / 'a').mkdir(parents=True)
+    (tmp_path / 'a' / 'a' / 'x.txt').touch()
+    (tmp_path / 'a' / 'a' / 'a' / 'x.txt').touch()
+    root = str(tmp_path)
+    expected = {os.path.join(*k.split('/')): v for k, v in expected.items()}
+    if as_bytes:
+        root = os.fsencode(root)
+        pattern = os.fsencode(pattern)
+        expected = {os.fsencode(k): v for k, v in expected.items()}
+
+    results = glob.glob(pattern, root_dir=root, flags=glob.GLOBSTAR)
+    assert sorted(results) == sorted(expected)
+
+    results = glob.glob(pattern, root_dir=root, flags=glob.GLOBSTAR | glob.NOUNIQUE)
+    assert collections.Counter(results) == expected
+
+
+@pytest.mark.parametrize('flags', [0, glob.NOUNIQUE, glob.FOLLOW])
+@pytest.mark.parametrize(
+    'pattern',
+    ['**/*.txt', '**/*/*.txt', '**/b/**/*.txt', '**/*/**/*.txt', '**/*/**/*/**/*.txt']
+)
+def test_globstar_lists_each_directory_once(tmp_path, monkeypatch, pattern, flags):
+    """No matter how many ways there are to reach a directory, it should only be searched once."""
+
+    (tmp_path / 'b' / 'b' / 'b' / 'b').mkdir(parents=True)
+    (tmp_path / 'b' / 'b' / 'b' / 'b' / 'x.txt').touch()
+
+    listed = []
+    scandir = os.scandir
+
+    def record(path):
+        listed.append(path)
+        return scandir(path)
+
+    monkeypatch.setattr('wcmatch.glob.os.scandir', record)
+
+    assert glob.glob(pattern, root_dir=str(tmp_path), flags=glob.GLOBSTAR | flags)
+    assert len(listed) == len(set(listed)) == 5
