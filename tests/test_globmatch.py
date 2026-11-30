@@ -688,6 +688,49 @@ def test_globstar_symlink_prefix(tmp_path, monkeypatch, as_bytes, pattern, link)
     assert glob.globmatch(filename, pattern, root_dir=root, flags=flags | glob.FOLLOW)
 
 
+@pytest.mark.parametrize('as_bytes', [False, True])
+def test_globfilter_checks_each_directory_for_symlinks_once(tmp_path, monkeypatch, as_bytes):
+    """File names that share directories should not cause those directories to be checked again."""
+
+    (tmp_path / 'outer' / 'a' / 'b').mkdir(parents=True)
+    filenames = ['outer/a/b/one.txt', 'outer/a/b/two.txt', 'outer/a/three.txt']
+    for filename in filenames:
+        (tmp_path / filename).touch()
+    root = str(tmp_path)
+    pattern = '**/*.txt'
+    directories = [os.path.normpath(str(tmp_path / d)) for d in ('outer', 'outer/a', 'outer/a/b')]
+    if as_bytes:
+        filenames = [os.fsencode(f) for f in filenames]
+        pattern = os.fsencode(pattern)
+        root = os.fsencode(root)
+        directories = [os.fsencode(d) for d in directories]
+
+    checked = []
+
+    def islink(path):
+        checked.append(os.path.normpath(path))
+        return False
+
+    monkeypatch.setattr('wcmatch._wcmatch.os.path.islink', islink)
+    assert glob.globfilter(filenames, pattern, root_dir=root, flags=glob.GLOBSTAR | glob.REALPATH) == filenames
+    assert sorted(checked) == directories
+
+
+def test_globfilter_does_not_remember_symlinks_between_calls(tmp_path, monkeypatch):
+    """A directory that becomes a symlink must be noticed by the next call, even with the same matcher."""
+
+    (tmp_path / 'dir').mkdir()
+    (tmp_path / 'dir' / 'file.txt').touch()
+    root = str(tmp_path)
+    matcher = glob.compile('**/*.txt', flags=glob.GLOBSTAR | glob.REALPATH)
+
+    monkeypatch.setattr('wcmatch._wcmatch.os.path.islink', lambda path: False)
+    assert matcher.filter(['dir/file.txt'], root_dir=root) == ['dir/file.txt']
+
+    monkeypatch.setattr('wcmatch._wcmatch.os.path.islink', lambda path: True)
+    assert matcher.filter(['dir/file.txt'], root_dir=root) == []
+
+
 class _TestGlobmatch(unittest.TestCase):
     """Test the `WcMatch` class."""
 

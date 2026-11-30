@@ -257,13 +257,15 @@ class _Match(Generic[AnyStr]):
         self,
         root_dir: AnyStr | None = None,
         dir_fd: int | None = None,
-        root_ok: bool | None = None
+        root_ok: bool | None = None,
+        symlinks: dict[tuple[int | None, AnyStr], bool] | None = None
     ) -> bool:
         """
         Match.
 
         `root_ok` can be provided if the caller has already verified the root is a directory,
-        which saves checking it again for every file name.
+        which saves checking it again for every file name. `symlinks` can be provided to share
+        which paths are symlinks between the file names matched in a single operation.
         """
 
         if self.real:
@@ -311,7 +313,8 @@ class _Match(Generic[AnyStr]):
                         exists = True
 
             if exists:
-                symlinks = {}  # type: dict[tuple[int | None, AnyStr], bool]
+                if symlinks is None:
+                    symlinks = {}
                 return self._match_real(symlinks, root, dir_fd)
             else:
                 return False
@@ -464,6 +467,8 @@ class WcRegexp(util.Immutable, Generic[AnyStr]):
         rdir = os.fspath(root_dir) if root_dir is not None else None
         # The root is the same for every file name, so only check it once.
         root_ok = root_is_dir(rdir, dir_fd) if self._real else None
+        # File names often share directories, so only check each one for being a symlink once per call.
+        symlinks = {}  # type: dict[tuple[int | None, AnyStr], bool]
         matches = [
             filename
             for filename in filenames
@@ -477,7 +482,8 @@ class WcRegexp(util.Immutable, Generic[AnyStr]):
             ).match(
                 root_dir=rdir,
                 dir_fd=dir_fd,
-                root_ok=root_ok
+                root_ok=root_ok,
+                symlinks=symlinks
             )
         ]
         return matches
