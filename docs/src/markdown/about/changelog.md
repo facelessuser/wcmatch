@@ -10,6 +10,8 @@
 -   **FIX**: `glob` no longer keeps a set of returned files, to filter out duplicates, when a single pattern cannot
     return any, so `iglob` doesn't use more memory with each result.
 -   **FIX**: Fix a single pattern returning a file more than once with `SCANDOTDIR`, e.g. `**/*/**/*.txt`.
+-   **FIX**: Improve `globfilter` performance with `REALPATH`. A directory is now checked for being a symlink once per
+    call instead of once for every file name under it, so a change made to it during a call may not be noticed.
 -   **FIX**: Fix a pattern with several `*` failing to match when a number range (`NUMRANGE`) with no upper bound
     follows one of them, e.g. `*<5->*0` did not match `100`. This was a regression introduced in 11.2. Such a range now
     tries the shortest number first, so with `CAPTURE`, the text may be divided differently between a group that holds
