@@ -1035,6 +1035,10 @@ provided, and will trigger the duplicate filtering logic. This is mentioned as f
 which normally are expected to not retain results in memory, will be forced to retain a set to ensure unique results if
 multiple inclusive patterns are provided.
 
+A single pattern will also trigger the duplicate filtering logic if it has a [`GLOBSTAR`](#globstar) (`**`) at the end
+and another one earlier, and directories are returned with a trailing slash, either because the pattern ends with a
+slash or [`MARK`](#mark) is enabled. For instance, `**/a/**/` can match the directory `a/a/` in two ways.
+
 `NOUNIQUE` disables all of the aforementioned "unique" optimizations, but only for [`glob`](#glob) and
 [`iglob`](#iglob). Functions like [`globmatch`](#globmatch) and [`globfilter`](#globfilter) would get no
 benefit from disabling "unique" optimizations as they only match what they are given.

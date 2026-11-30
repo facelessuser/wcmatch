@@ -452,6 +452,8 @@ class Glob(Generic[AnyStr]):
         self.seen = set()  # type: set[AnyStr]
         self.dir_fd = dir_fd if SUPPORT_DIR_FD else None  # type: int | None
         self.nounique = bool(flags & NOUNIQUE)  # type: bool
+        # Whether returned paths must be recorded in order to filter out duplicates.
+        self.filter_unique = not self.nounique  # type: bool
         self.mark = bool(flags & MARK)  # type: bool
         # Only scan for `.` and `..` if it is specifically requested.
         self.scandotdir = bool(flags & SCANDOTDIR)  # type: bool
@@ -576,16 +578,37 @@ class Glob(Generic[AnyStr]):
         if self.nodir and not force_negate:
             self.npatterns.append(self.re_no_dir)
 
-        # A single positive pattern will not find multiples of the same file
-        # disable unique mode so that we won't waste time or memory computing unique returns.
+        # A single positive pattern usually won't find multiples of the same file. In that case,
+        # don't filter duplicates so that we won't waste time or memory computing unique returns.
         if (
             not force_negate and
             len(self.pattern) <= 1 and
-            not self.flags & NODOTDIR and
-            not self.nounique and
-            not (self.pathlib and self.scandotdir)
+            not any(self._can_repeat(parts) for parts in self.pattern)
         ):
-            self.nounique = True
+            self.filter_unique = False
+
+    def _can_repeat(self, parts: list[_GlobPart]) -> bool:
+        """
+        Check whether a single pattern could return the same path more than once.
+
+        A pattern finds each match only once, so this only happens when two different matches are written the same way.
+        """
+
+        # `**/a/**` can match a directory `a/a` both with the last `globstar` (`a/a`) and as a directory followed by
+        # nothing (`a/a/`). These are the same if directories get a trailing separator, or `pathlib` removes it.
+        if (
+            parts and
+            parts[-1].is_globstar and
+            (parts[-1].dir_only or self.mark or self.pathlib) and
+            any(part.is_globstar for part in parts[:-1])
+        ):
+            return True
+
+        # `pathlib` removes `.` directories, so paths that only differ by them are the same.
+        return self.pathlib and (
+            self.scandotdir or
+            any(not part.is_globstar and bool(self._get_matcher(part.pattern)(self.current)) for part in parts)
+        )
 
     def _is_hidden(self, name: AnyStr) -> bool:
         """Check if is file hidden."""
@@ -854,7 +877,7 @@ class Glob(Generic[AnyStr]):
     def _is_unique(self, path: AnyStr) -> bool:
         """Test if path is unique."""
 
-        if self.nounique:
+        if not self.filter_unique:
             return True
 
         unique = False
