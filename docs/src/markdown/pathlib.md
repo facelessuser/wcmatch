@@ -55,7 +55,8 @@ matching:
     ensure duplicate results are filtered out. This only occurs when more than one inclusive pattern is given, or a
     pattern is expanded into multiple, inclusive patterns via [`BRACE`](#brace) or [`SPLIT`](#split). When
     this occurs, an internal set is kept to track the results returned so that duplicates can be filtered. This will not
-    occur if only a single, inclusive pattern is given or the [`NOUNIQUE`](#nounique) flag is specified.
+    occur if only a single, inclusive pattern is given or the [`NOUNIQUE`](#nounique) flag is specified, with the few
+    exceptions described under [`NOUNIQUE`](#nounique).
 
 -   Python's [`pathlib`][pathlib] has logic to ignore `.` when used as a directory in both the file path and glob
     pattern. We do not alter how [`pathlib`][pathlib] stores paths, but our implementation allows explicit use of `.` as
@@ -657,6 +658,11 @@ pattern expansions due to [`BRACE`](#brace) or [`SPLIT`](#split) will act as if 
 provided, and will trigger the duplicate filtering logic. Lastly, if [`SCANDOTDIR`](#scandotdir) is enabled, even
 singular inclusive patterns will trigger duplicate filtering logic to protect against cases where `pathlib` will
 normalize two unique results to be the same path, such as `.hidden` and `.hidden/.` which get normalized to `.hidden`.
+For the same reason, a single pattern will trigger the logic if it contains `.` as a literal directory.
+
+A single pattern will also trigger the duplicate filtering logic if it has a [`GLOBSTAR`](#globstar) (`**`) at the end
+and another one earlier. For instance, `**/a/**` can match the directory `a/a` in two ways, once with a trailing slash
+which [`pathlib`][pathlib] removes.
 
 `NOUNIQUE` disables all of the aforementioned "unique" optimizations, but only for [`glob`](#glob) and
 [`rglob`](#rglob). Functions like [`globmatch`](#globmatch) and [`match`](#match) would get no
