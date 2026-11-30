@@ -626,14 +626,12 @@ class Glob(Generic[AnyStr]):
 
         return a == b
 
-    def _get_matcher(self, target: AnyStr | Pattern[AnyStr] | None) -> Callable[..., Any] | None:
-        """Get deep match."""
+    def _get_matcher(self, target: AnyStr | Pattern[AnyStr]) -> Callable[..., Any]:
+        """Get the matcher for a pattern part."""
 
-        if target is None:
-            matcher = None  # type: Callable[..., Any] | None
-        elif isinstance(target, (str, bytes)):
+        if isinstance(target, (str, bytes)):
             # Plain text match
-            matcher = functools.partial(self._match_literal, b=target)
+            matcher = functools.partial(self._match_literal, b=target)  # type: Callable[..., Any]
         else:
             # File match pattern
             matcher = target.match
@@ -659,7 +657,7 @@ class Glob(Generic[AnyStr]):
         else:
             return os.path.join(self.root_dir, path)
 
-    def _iter(self, curdir: AnyStr | None, dir_only: bool, deep: bool) -> Iterator[tuple[AnyStr, bool, bool, bool]]:
+    def _iter(self, curdir: AnyStr | None, dir_only: bool) -> Iterator[tuple[AnyStr, bool, bool, bool]]:
         """Iterate the directory."""
 
         try:
@@ -706,27 +704,78 @@ class Glob(Generic[AnyStr]):
     def _glob_dir(
         self,
         curdir: AnyStr,
-        matcher: Callable[..., Any] | None,
-        dir_only: bool = False,
-        deep: bool = False,
-        globstar_follow: bool = False
+        matcher: Callable[..., Any],
+        dir_only: bool = False
     ) -> Iterator[tuple[AnyStr, bool]]:
-        """Recursive directory glob."""
+        """Match the entries of a directory."""
 
-        files = list(self._iter(curdir, dir_only, deep))
+        files = list(self._iter(curdir, dir_only))
+        for file, is_dir, _hidden, _is_link in files:
+            if matcher(file):
+                yield os.path.join(curdir, file), is_dir
+
+    def _walk_globstar(
+        self,
+        curdir: AnyStr,
+        states: dict[int, int],
+        parts: list[_GlobPart],
+        matchers: list[Callable[..., Any]]
+    ) -> Iterator[tuple[AnyStr, bool]]:
+        """
+        Recursively match a directory against a pattern containing `globstar`.
+
+        `states` maps the index of each pattern part that the directory's entries can be matched against to the number
+        of ways the pattern can arrive there. At the index of a `globstar`, an entry can be consumed by the `globstar`
+        or, as `globstar` can match nothing, be matched by the part that follows it.
+        """
+
+        last = len(parts) - 1
+        # Only the last part can match a file, so if it requires a directory, files can be ignored.
+        files = list(self._iter(curdir, parts[last].dir_only))
         for file, is_dir, hidden, is_link in files:
-            if file in self.specials:
-                if matcher is not None and matcher(file):
-                    yield os.path.join(curdir, file), True
+            matched = 0  # Ways the entry matches the whole pattern.
+            matched_dir = 0  # Ways the entry matches as a directory followed by a `globstar` that matches nothing.
+            following = {}  # type: dict[int, int]
+
+            for index, ways in states.items():
+                part = parts[index]
+                if part.is_globstar:
+                    # `globstar` never consumes hidden files, which includes `.` and `..`.
+                    if not hidden:
+                        if index == last and (is_dir or not part.dir_only):
+                            matched += ways
+                        if is_dir and (not is_link or self.follow_links or part.is_globstarlong):
+                            following[index] = following.get(index, 0) + ways
+                    if index == last:
+                        continue
+                    index += 1
+                    part = parts[index]
+
+                if (part.dir_only and not is_dir) or not matchers[index](file):
+                    continue
+
+                if index == last:
+                    matched += ways
+                else:
+                    following[index + 1] = following.get(index + 1, 0) + ways
+                    if index + 1 == last and parts[last].is_globstar:
+                        matched_dir += ways
+
+            if not (matched or matched_dir or following):
                 continue
 
             path = os.path.join(curdir, file)
-            if (matcher is None and not hidden) or (matcher and matcher(file)):
-                yield path, is_dir
 
-            follow = not is_link or self.follow_links or globstar_follow
-            if deep and not hidden and is_dir and follow:
-                yield from self._glob_dir(path, matcher, dir_only, deep, globstar_follow)
+            # Return a result for every way it matches only if duplicates are wanted.
+            if matched:
+                for _ in range(matched if self.nounique else 1):
+                    yield path, is_dir
+            if matched_dir:
+                for _ in range(matched_dir if self.nounique else 1):
+                    yield os.path.join(path, self.empty), True
+
+            if following:
+                yield from self._walk_globstar(path, following, parts, matchers)
 
     def _glob(self, curdir: AnyStr, part: _GlobPart, rest: list[_GlobPart]) -> Iterator[tuple[AnyStr, bool]]:
         """
@@ -742,35 +791,16 @@ class Glob(Generic[AnyStr]):
         - `globstar` `**`.
         """
 
-        is_magic = part.is_magic
         dir_only = part.dir_only
         target = part.pattern
-        is_globstar = part.is_globstar
-        is_globstarlong = part.is_globstarlong
 
-        if is_magic and is_globstar:
+        if part.is_magic and part.is_globstar:
             # Glob star directory `**`.
 
-            # Acquire the pattern after the `globstars` if available.
-            # If not, mark that the `globstar` is the end.
-            this = rest.pop(0) if rest else None
-            globstar_end = this is None
-            if this:
-                dir_only = this.dir_only
-                target = this.pattern
-
-            if globstar_end:
-                target = None
-
-            # We match `**/next` during a deep glob, so what ever comes back,
-            # we will send back through `_glob` with pattern after `next` (`**/next/after`).
-            # So grab `after` if available.
-            this = rest.pop(0) if rest else None
-
-            # Deep searching is the unique case where we
-            # might feed in a `None` for the next pattern to match.
-            # Deep glob will account for this.
-            matcher = self._get_matcher(target)
+            # Searching for the rest of the pattern separately from each directory a `globstar` reaches would search
+            # the same directories over and over, so the `globstar` and everything after it are matched in one walk.
+            parts = [part, *rest]
+            matchers = [self._get_matcher(p.pattern) for p in parts]
 
             # If our pattern ends with `curdir/**`, but does not start with `**` it matches zero or more,
             # so it should return `curdir/`, signifying `curdir` + no match.
@@ -778,15 +808,11 @@ class Glob(Generic[AnyStr]):
             # return already, so this isn't needed in that case.
             # There is one quirk though with Bash, if `curdir` had magic before `**`, Bash
             # omits the trailing `/`. We don't worry about that.
-            if globstar_end and curdir:
+            if not rest and curdir:
                 yield os.path.join(curdir, self.empty), True
 
             # Search
-            for path, is_dir in self._glob_dir(curdir, matcher, dir_only, deep=True, globstar_follow=is_globstarlong):
-                if this:
-                    yield from self._glob(path, this, rest[:])
-                else:
-                    yield path, is_dir
+            yield from self._walk_globstar(curdir, {0: 1}, parts, matchers)
 
         elif not dir_only:
             # Files: no need to recursively search at this point as we are done.
@@ -817,9 +843,9 @@ class Glob(Generic[AnyStr]):
         if not self.is_abs_pattern and not self._is_parent(curdir) and not self._is_this(curdir):
             results = []
             matcher = self._get_matcher(curdir)
-            files = list(self._iter(None, dir_only, False))
+            files = list(self._iter(None, dir_only))
             for file, is_dir, _hidden, _is_link in files:
-                if file not in self.specials and (matcher is None or matcher(file)):
+                if file not in self.specials and matcher(file):
                     results.append((file, is_dir))
         else:
             results = [(curdir, True)]
