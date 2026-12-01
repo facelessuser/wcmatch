@@ -60,6 +60,8 @@ def tree(tmp_path, monkeypatch):
         monkeypatch.setattr(util, 'SUPPORT_JUNCTION', True)
         monkeypatch.setattr(util, 'isjunction', isjunction)
         monkeypatch.setattr(util, 'is_junction_entry', lambda entry: isjunction(entry.name))
+        inode = os.lstat(target).st_ino
+        monkeypatch.setattr(util, 'is_junction_status', lambda status: status.st_ino == inode)
 
     return root
 
@@ -104,12 +106,59 @@ def test_pathlib(tree, flags, expected):
     assert sorted(p.relative_to(tree).as_posix() for p in results) == sorted(expected)
 
 
-@pytest.mark.parametrize('flags,expected', [(0, REAL), (wcmatch.SYMLINKS, EVERYTHING)])
+@pytest.mark.parametrize(
+    'flags,expected',
+    [
+        (0, REAL),
+        (wcmatch.HIDDEN, REAL),
+        (wcmatch.SYMLINKS, EVERYTHING),
+        (wcmatch.SYMLINKS | wcmatch.HIDDEN, EVERYTHING)
+    ]
+)
 def test_wcmatch(tree, flags, expected):
     """`WcMatch` only crawls junctions when it would crawl symlinks."""
 
     results = wcmatch.WcMatch(str(tree), '*.txt', flags=wcmatch.RECURSIVE | flags).match()
     assert sorted(os.path.relpath(p, tree) for p in results) == sorted(native(expected))
+
+
+def test_globmatch_looks_up_folders_once(tree, monkeypatch):
+    """Matching learns whether a folder is a symlink or a junction from a single lookup."""
+
+    looked_up = []
+    lstat = os.lstat
+
+    def counting_lstat(path, **kwargs):
+        looked_up.append(os.path.basename(path))
+        return lstat(path, **kwargs)
+
+    def isjunction(path):
+        raise AssertionError('Looked up a second time')
+
+    monkeypatch.setattr(os, 'lstat', counting_lstat)
+    monkeypatch.setattr(util, 'isjunction', isjunction)
+
+    names = sorted(native(EVERYTHING))
+    flags = glob.GLOBSTAR | glob.REALPATH
+    assert glob.globfilter(names, '**/*.txt', flags=flags, root_dir=str(tree)) == sorted(native(REAL))
+    assert looked_up.count('real') == 1
+    assert looked_up.count('junction') == 1
+
+
+@pytest.mark.parametrize('flags,expected', [(0, []), (wcmatch.HIDDEN, ['junction', 'real'])])
+def test_wcmatch_junction_lookups(tree, monkeypatch, flags, expected):
+    """`WcMatch` only looks for junctions separately if it didn't already look a folder up to see if it is hidden."""
+
+    checked = []
+    isjunction = util.isjunction
+
+    def counting_isjunction(path):
+        checked.append(os.path.basename(path))
+        return isjunction(path)
+
+    monkeypatch.setattr(util, 'isjunction', counting_isjunction)
+    wcmatch.WcMatch(str(tree), '*.txt', flags=wcmatch.RECURSIVE | flags).match()
+    assert sorted(checked) == expected
 
 
 @windows_only
@@ -119,6 +168,10 @@ def test_checks(tree):
     junction = str(tree / 'junction')
     assert util.isjunction(junction)
     assert util.isjunction(os.fsencode(junction))
+    assert util.is_link(junction)
+    assert util.is_link(os.fsencode(junction))
+    assert not util.is_link(str(tree / 'real'))
+    assert not util.is_link(str(tree / 'missing'))
     assert not os.path.islink(junction)
     assert not util.isjunction(str(tree))
     assert not util.isjunction(str(tree / 'real'))
@@ -139,6 +192,7 @@ def test_symlink_is_not_junction(tree):
     except (OSError, NotImplementedError):
         pytest.skip('Symlinks are unavailable')
 
+    assert util.is_link(str(link))
     assert not util.isjunction(str(link))
     with os.scandir(tree) as scan:
         assert not any(util.is_junction_entry(entry) for entry in scan if entry.name == 'link')

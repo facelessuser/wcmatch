@@ -140,7 +140,7 @@ class _Match(Generic[AnyStr]):
                     if is_link is None:
                         if dir_fd is None:
                             # Junctions are treated the same as symlinks.
-                            is_link = os.path.islink(base) or (util.SUPPORT_JUNCTION and util.isjunction(base))
+                            is_link = util.is_link(base)
                         else:
                             try:
                                 st = os.lstat(base, dir_fd=dir_fd)

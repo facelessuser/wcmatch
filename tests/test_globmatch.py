@@ -682,7 +682,7 @@ def test_globstar_symlink_prefix(tmp_path, monkeypatch, as_bytes, pattern, link)
         root = os.fsencode(root)
         link_path = os.fsencode(link_path)
 
-    monkeypatch.setattr('wcmatch._wcmatch.os.path.islink', lambda path: os.path.normpath(path) == link_path)
+    monkeypatch.setattr('wcmatch.util.is_link', lambda path: os.path.normpath(path) == link_path)
     flags = glob.GLOBSTAR | glob.REALPATH
     assert glob.globmatch(filename, pattern, root_dir=root, flags=flags) == (link == 'outer/link')
     assert glob.globmatch(filename, pattern, root_dir=root, flags=flags | glob.FOLLOW)
@@ -707,11 +707,11 @@ def test_globfilter_checks_each_directory_for_symlinks_once(tmp_path, monkeypatc
 
     checked = []
 
-    def islink(path):
+    def is_link(path):
         checked.append(os.path.normpath(path))
         return False
 
-    monkeypatch.setattr('wcmatch._wcmatch.os.path.islink', islink)
+    monkeypatch.setattr('wcmatch.util.is_link', is_link)
     assert glob.globfilter(filenames, pattern, root_dir=root, flags=glob.GLOBSTAR | glob.REALPATH) == filenames
     assert sorted(checked) == directories
 
@@ -724,10 +724,10 @@ def test_globfilter_does_not_remember_symlinks_between_calls(tmp_path, monkeypat
     root = str(tmp_path)
     matcher = glob.compile('**/*.txt', flags=glob.GLOBSTAR | glob.REALPATH)
 
-    monkeypatch.setattr('wcmatch._wcmatch.os.path.islink', lambda path: False)
+    monkeypatch.setattr('wcmatch.util.is_link', lambda path: False)
     assert matcher.filter(['dir/file.txt'], root_dir=root) == ['dir/file.txt']
 
-    monkeypatch.setattr('wcmatch._wcmatch.os.path.islink', lambda path: True)
+    monkeypatch.setattr('wcmatch.util.is_link', lambda path: True)
     assert matcher.filter(['dir/file.txt'], root_dir=root) == []
 
 
