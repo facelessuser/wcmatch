@@ -2148,8 +2148,14 @@ class WcParse(Generic[AnyStr]):
 
             # Promote the group type to a different type before final processing.
             # Child content has already been reduced into this parent.
+            no_dot = ''
             if not self.capture and extended and isinstance(extended[-1], ExtPromote):
                 t = str(extended.pop(-1))
+                # An inverse group cannot match a leading dot, so neither can the `@` group that two of them become,
+                # even if its patterns start with one.
+                if list_type == '!' and t == '@':
+                    no_dot = self._group_start(False, False)
+                    has_dot = has_dot and not no_dot
                 # A group that cannot start on a leading dot cannot be skipped there, which `?` and `*` groups can do.
                 # Keep it a group that must match, and let it match nothing with an empty slot.
                 if list_type in ('@', '+') and t in ('?', '*') and self._group_start(temp_in_list, has_dot):
@@ -2174,9 +2180,12 @@ class WcParse(Generic[AnyStr]):
             ):
                 current.append(self.no_dir)
 
+            # A group that must not start on a leading dot can only be merged into an inverse group, which cannot either
+            can_merge = not self.capture and (not no_dot or parent == '!')
+
             # Reduce child group into the parent and notify the parent type should change.
             # Groups must be compatible. e.g. `!(!(a|b))` -> `@(a|b)`.
-            if not self.capture and only_child and list_type in promote_ext:
+            if can_merge and only_child and list_type in promote_ext:
                 self._retoken(extended, gtoken, parent_token)
                 current.extend(extended)
                 t = promote_ext[list_type]
@@ -2188,7 +2197,7 @@ class WcParse(Generic[AnyStr]):
             # more efficient regular expressions. Nested group must occupy it's own
             # slot. e.g. `+(a|@(b|c)|d)` not `+(a|test@(b|c)|d)`.
             # Certain groups cannot be reduced without adding a blank entry.
-            elif not self.capture and parent in ext_reduce['parent'] and empty_slot:
+            elif can_merge and parent in ext_reduce['parent'] and empty_slot:
                 self._retoken(extended, gtoken, parent_token)
                 current.extend(extended)
                 if parent in ext_reduce['empty'] and not temp_ext_empty:
@@ -2233,7 +2242,7 @@ class WcParse(Generic[AnyStr]):
                 current.append(group)
             elif list_type == '@':
                 self._finish_group(extended, gtoken)
-                prefix = self._group_start(temp_in_list, has_dot)
+                prefix = no_dot or self._group_start(temp_in_list, has_dot)
                 group = ExtGroup((_CAPTURE_GROUP if self.capture else _GROUP).format(prefix, ''.join(extended)))
                 if self.in_inv:
                     group.lens = self._group_lengths(extended)

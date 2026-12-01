@@ -735,6 +735,28 @@ BASH_DOT_CASES = [
     ('*(?(a)).b', ['.b', 'a.b']),
     ('?(?(a)).b', ['.b', 'a.b']),
     ('@(?(a))b', ['b', 'ab']),
+    # Two inverse groups cannot match a leading dot, even if the patterns inside them start with one
+    ('!(!(.b))', []),
+    ('@(!(!(.b)))', []),
+    ('!(!(.*))', []),
+    ('!(!(*|.*))', ['a', 'b', 'ab', 'a.b', 'xb']),
+    ('!(@(!(.b)))', []),
+    ('!(!(@(.b)))', []),
+    ('!(!(?(.)b))', ['b']),
+    ('!(!(!(.b)))', ['a', 'b', 'ab', 'a.b', 'xb']),
+    ('!(!(!(!(.b))))', []),
+    ('@(!(!(.b))|a)', ['a']),
+    ('@(!(!(.b))|.a)', ['.a']),
+    ('?(!(!(.b)))', []),
+    ('*(!(!(.b)))', []),
+    ('+(!(!(.b)))', []),
+    ('?(!(!(a))).b', ['.b', 'a.b']),
+    ('*(!(!(a))).b', ['.b', 'a.b']),
+    ('@(!(!(a))).b', ['a.b']),
+    ('+(!(!(a))).b', ['a.b']),
+    ('a!(!(.b))', ['a.b']),
+    ('!(!(.b))*', []),
+    ('!(!(.))b', []),
 ]
 
 
@@ -745,6 +767,10 @@ def test_dot_in_groups_follows_bash(pattern, expected):
     assert [n for n in BASH_DOT_NAMES if fn_match(n, pattern)] == expected, pattern
     assert [n for n in BASH_DOT_NAMES if glob_match(n, pattern)] == expected, pattern
 
+    for module, flag in ((fnmatch, fnmatch.EXTMATCH), (glob, glob.EXTGLOB)):
+        regex = re.compile(module.translate(pattern, flags=flag | module.CAPTURE)[0][0])
+        assert [n for n in BASH_DOT_NAMES if regex.match(n)] == expected, pattern
+
 
 @pytest.mark.parametrize('matcher', [fn_match, glob_match])
 @pytest.mark.parametrize('pattern', ['@(?(a)).hidden', '+(?(a)).hidden', '@(*(a)).hidden', '@(@(?(a))).hidden'])
@@ -754,6 +780,15 @@ def test_required_groups_that_can_be_empty_do_not_start_on_a_dot(matcher, patter
     names = ['.hidden', 'hidden', 'a.hidden']
     assert [n for n in names if matcher(n, pattern)] == ['a.hidden'], pattern
     assert [n for n in names if matcher(n, pattern, flags=fnmatch.DOTMATCH)] == ['.hidden', 'a.hidden'], pattern
+
+
+@MATCHERS
+@pytest.mark.parametrize('pattern', ['!(!(.hidden))', '@(!(!(.hidden)))', '+(!(!(.hidden)))', '!(!(.*))'])
+def test_two_inverse_groups_do_not_start_on_a_dot(matcher, pattern):
+    """A literal dot inside two inverse groups only matches a leading dot with `DOTMATCH`."""
+
+    assert not matcher('.hidden', pattern)
+    assert matcher('.hidden', pattern, flags=fnmatch.DOTMATCH)
 
 
 PATH_CASES = [
@@ -772,6 +807,10 @@ PATH_CASES = [
     ('@(!(*.js)*)/x', ['d/x'], ['.d/x', 'd/x']),
     ('+(!(*.js)*)/*', VISIBLE, EVERY_D),
     ('!(*.js)@(*)/x', ['d/x'], ['.d/x', 'd/x']),
+    ('!(!(.env))', [], ['.env']),
+    ('d/!(!(.env))', [], ['d/.env']),
+    ('*/!(!(.env|x))', ['d/x'], ['.d/.env', '.d/x', 'd/.env', 'd/x']),
+    ('@(!(!(.d)))/x', [], ['.d/x']),
 ]
 
 

@@ -28,6 +28,8 @@
     `MATCHBASE`, a `**` is implied before the pattern, so only `''` and `**` match it.
 -   **FIX**: Reject relative `REALPATH` matches when `root_dir` is missing or is not a directory, including Windows
     paths whose `.` or `..` components would otherwise hide the invalid root.
+-   **FIX**: Fix two nested `EXTGLOB`/`EXTMATCH` `!(...)` groups, e.g. `!(!(.hidden))` or `@(!(!(.*)))`, matching the
+    leading dot of a file name when `DOTGLOB`/`DOTMATCH` is disabled. Neither Bash nor `CAPTURE` matched such names.
 
 ## 12.0.4
 
