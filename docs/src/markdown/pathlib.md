@@ -407,7 +407,8 @@ When `MINUSNEGATE` is used with [`NEGATE`](#negate), exclusion patterns are reco
 
 > [!new] New 10.0
 
-When `GLOBSTARLONG` is enabled `***` will act like `**`, but will cause symlinks to be traversed as well.
+When `GLOBSTARLONG` is enabled `***` will act like `**`, but will cause symlinks to be traversed as well. Be aware
+of the [risks of traversing symlinks](#follow).
 
 Enabling `GLOBSTARLONG` automatically enables [`GLOBSTAR`](#globstar).
 
@@ -422,6 +423,21 @@ implicit leading `**` that [`MATCHBASE`](#matchbase) applies to act as an implic
 `FOLLOW` will have no affect if using [`GLOBSTARLONG`](#globstarlong) and an explicit `***` will be required to traverse
 a symlink. `FOLLOW` will have an affect if enabled with [`GLOBSTARLONG`](#globstarlong) and [`MATCHBASE`](#matchbase)
 and will cause the implicit leading `**` that `MATCHBASE` applies to act as an implicit `***`.
+
+> [!warning] Symlink Traversal Risks
+> Only traverse symlinks in directories that you trust.
+>
+> -   A symlink can lead outside of the directory being searched, so files elsewhere on the system can be returned or
+>     matched.
+> -   Loops are not detected. A symlink that points back to a directory containing it is traversed over and over until
+>     the operating system refuses to resolve the path. Just two such symlinks can create billions of paths, far too
+>     many to finish searching, and the results can exhaust memory.
+> -   Loops are not needed to cause this. A chain of a few dozen directories, each with two symlinks to the next one,
+>     also creates billions of paths.
+>
+> Not using `FOLLOW` or `***` does not avoid every symlink. It only keeps `**` from traversing them, while other parts
+> of a pattern, such as `*` or a literal name, still do. And as symlinks are checked while a search is running, no
+> symlink rule can be relied upon if the directory is changed during the search.
 
 > [!note] Windows Junctions
 > On Windows, junctions are treated the same as symlink directories. This includes volumes mounted on a folder, which

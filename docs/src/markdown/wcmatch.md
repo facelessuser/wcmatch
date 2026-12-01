@@ -295,6 +295,19 @@ enables not just dot files, but system hidden files as well.
 `SYMLINKS` enables the crawling of symlink directories. By default, symlink directories are ignored during the file
 crawl.
 
+> [!warning] Symlink Traversal Risks
+> Only use `SYMLINKS` on directories that you trust.
+>
+> -   A symlink can lead outside of the directory being searched, so files elsewhere on the system can be returned.
+> -   Loops are not detected. A symlink that points back to a directory containing it is traversed over and over until
+>     the operating system refuses to resolve the path. Just two such symlinks can create billions of paths, far too
+>     many to finish searching, and the results can exhaust memory.
+> -   Loops are not needed to cause this. A chain of a few dozen directories, each with two symlinks to the next one,
+>     also creates billions of paths.
+>
+> As symlinks are checked while a search is running, not using `SYMLINKS` cannot be relied upon to avoid them if the
+> directory is changed during the search.
+
 > [!note] Windows Junctions
 > On Windows, junctions are treated the same as symlink directories. This includes volumes mounted on a folder, which
 > Windows identifies in the same way as junctions. So a drive mounted on a folder will not be crawled unless `SYMLINKS`
