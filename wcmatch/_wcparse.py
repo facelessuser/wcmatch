@@ -299,7 +299,6 @@ _CAPTURE_GROUP = r'{}((?#){})'
 # everything at the end that it needs to lookahead
 # for. So there is an opening and a closing.
 _EXCLA_GROUP = r'(?:(?!(?:{})'
-_EXCLA_CAPTURE_GROUP = r'((?#)(?!(?:{})'
 # Closing for inverse group
 _EXCLA_GROUP_CLOSE = '){})'
 # Restrict root
@@ -1081,6 +1080,8 @@ class WcParse(Generic[AnyStr]):
         self.flags = flags
         self.inv_ext = 0
         self.tail_id = 0
+        # The number of extended groups parsed so far
+        self.group_count = 0
         self.tails_open = False
         self.in_inv = 0
         self.group_has_dot = False
@@ -1268,8 +1269,7 @@ class WcParse(Generic[AnyStr]):
     def _exact_inverse(
         self,
         lens: Lengths | None,
-        star: str,
-        extended: list[str]
+        star: str
     ) -> tuple[str, Lengths] | None:
         """
         Build an inverse group that does not depend on what follows it, or return `None` if that is not possible.
@@ -1296,7 +1296,7 @@ class WcParse(Generic[AnyStr]):
         char = self.path_star[:-2] if self.pathname else '.'
         # The length from which the patterns match all text, if they do
         all_from = lens.open_from
-        limit = max(lens) + 1 if all_from is None else all_from
+        limit = max(lens, default=-1) + 1 if all_from is None else all_from
         pieces = []
         table = {}  # type: dict[int, list[str]]
         run = None  # type: list[int] | None
@@ -1314,9 +1314,9 @@ class WcParse(Generic[AnyStr]):
                 run = None
             # If the patterns can match nothing, the group cannot, and there is no piece to add for a length of zero
             if length:
-                regex = lens[length].replace('(?#)', '?:') if self.capture else lens[length]
-                pieces.append(f'(?!(?:{regex})){exact}')
-                table[length] = [f'(?!(?:{lens[length]})){exact}']
+                piece = f'(?!(?:{lens[length]})){exact}'
+                pieces.append(piece)
+                table[length] = [piece]
         if run is not None:
             pieces.append(self._length_range(char, run[0], run[1]))
         if all_from is None:
@@ -1331,14 +1331,7 @@ class WcParse(Generic[AnyStr]):
             return None
 
         body = star[:-len(base)] + f'(?:{"|".join(pieces)})'
-        if not self.capture:
-            return f'(?:{body})', group_lens
-
-        # With `CAPTURE`, every extended group must still be a capturing group, in the order of the pattern. The
-        # patterns above were copied as non-capturing groups, so keep the originals in a branch that can never match.
-        original = ''.join(extended)
-        unused = f'(?:(?!)(?:{original})|)' if '(?#)' in original else ''
-        return f'((?#){unused}{body})', group_lens
+        return f'(?:{body})', group_lens
 
     @staticmethod
     def _length_range(char: str, low: int, high: int) -> str:
@@ -1347,6 +1340,20 @@ class WcParse(Generic[AnyStr]):
         if low == high:
             return '' if not low else char if low == 1 else f'{char}{{{low}}}'
         return f'{char}{{{low},{high}}}?'
+
+    @staticmethod
+    def _capture_inverse(current: list[str], index: int, inner: int) -> None:
+        """
+        Make the inverse group at `index` capture, and number the extended groups inside it.
+
+        The groups for the inner ones never match anything, they keep the groups in the order of the pattern.
+        """
+
+        unused = f'(?:(?!){"((?#))" * inner}|)' if inner else ''
+        group = current[index]
+        # An inverse group that depends on what follows it is not closed yet, its start becomes the capturing group
+        body = group[len('(?:'):] if isinstance(current[-1], InvPlaceholder) else f'{group})'
+        current[index] = ExtGroup(f'((?#){unused}{body}')
 
     def _restrict_extended_slash(self) -> str:
         """Restrict extended slash."""
@@ -2017,7 +2024,7 @@ class WcParse(Generic[AnyStr]):
     ) -> bool:
         """Parse extended pattern lists."""
 
-        list_type = c
+        list_type = first_type = c
         index = i.index
 
         if not i.match(RE_EXT_GROUP):
@@ -2035,10 +2042,14 @@ class WcParse(Generic[AnyStr]):
         temp_in_list = self.in_list
         temp_inv_ext = self.inv_ext
         temp_in_inv = self.in_inv
+        temp_capture = self.capture
+        temp_group_count = self.group_count
         self.ext_empty = False
         self.in_list = True
         if list_type == '!':
             self.in_inv += 1
+            # Nothing in an inverse group can capture, so its patterns are parsed as they are without `CAPTURE`
+            self.capture = False
 
         # Whether an alternative of this group starts with a dot, directly or through a nested group that starts it
         has_dot = False
@@ -2158,7 +2169,9 @@ class WcParse(Generic[AnyStr]):
                     has_dot = has_dot and not no_dot
                 # A group that cannot start on a leading dot cannot be skipped there, which `?` and `*` groups can do.
                 # Keep it a group that must match, and let it match nothing with an empty slot.
-                if list_type in ('@', '+') and t in ('?', '*') and self._group_start(temp_in_list, has_dot):
+                # In another group, this only matters if more of the alternative follows, such as a dot.
+                in_list = temp_in_list and slot_end
+                if list_type in ('@', '+') and t in ('?', '*') and self._group_start(in_list, has_dot):
                     list_type = '+' if list_type == '+' or t == '*' else '@'
                     if not extended or extended[-1] != '|':
                         self.clean_up_inverse(extended, gtoken)
@@ -2181,10 +2194,11 @@ class WcParse(Generic[AnyStr]):
                 current.append(self.no_dir)
 
             # A group that must not start on a leading dot can only be merged into an inverse group, which cannot either
-            can_merge = not self.capture and (not no_dot or parent == '!')
+            can_merge = not temp_capture and (not no_dot or parent == '!')
 
             # Reduce child group into the parent and notify the parent type should change.
             # Groups must be compatible. e.g. `!(!(a|b))` -> `@(a|b)`.
+            group_index = len(current)
             if can_merge and only_child and list_type in promote_ext:
                 self._retoken(extended, gtoken, parent_token)
                 current.extend(extended)
@@ -2201,6 +2215,8 @@ class WcParse(Generic[AnyStr]):
                 self._retoken(extended, gtoken, parent_token)
                 current.extend(extended)
                 if parent in ext_reduce['empty'] and not temp_ext_empty:
+                    # Inverse groups in the merged slot end here, the empty slot does not follow them
+                    self.clean_up_inverse(current, parent_token)
                     current.append('|')
                     if not group_end:
                         current.append('|')
@@ -2270,11 +2286,11 @@ class WcParse(Generic[AnyStr]):
                         star = (_NEED_NO_DOT if not temp_in_list else _GROUP_NO_DOT) + _STAR
 
                 if temp_after_start:
-                    star = self._need_char(star, self.first_component and not temp_in_list)
+                    star = self._need_char(star, self.first_component)
 
                 # If the text that the patterns can match is of known lengths, what the group matches does not depend on
                 # what follows it.
-                exact = self._exact_inverse(self._group_lengths(extended), star, extended)
+                exact = self._exact_inverse(self._group_lengths(extended), star)
                 if exact is not None:
                     group = ExtGroup(exact[0])
                     if temp_in_inv:
@@ -2284,9 +2300,7 @@ class WcParse(Generic[AnyStr]):
                     self._finish_group(extended, gtoken)
                     self.inv_ext += 1
                     # If pattern is at the end, anchor the match to the end.
-                    current.append(
-                        ExtGroup((_EXCLA_CAPTURE_GROUP if self.capture else _EXCLA_GROUP).format(''.join(extended)))
-                    )
+                    current.append(ExtGroup(_EXCLA_GROUP.format(''.join(extended))))
                     # Place holder for closing, but store the proper star
                     # so we know which one to use
                     shortcut = (
@@ -2295,8 +2309,13 @@ class WcParse(Generic[AnyStr]):
                     )
                     current.append(InvPlaceholder(star, gtoken, shortcut))
 
+            if temp_capture and first_type == '!':
+                self._capture_inverse(current, group_index, self.group_count - temp_group_count)
+            self.group_count += 1
+
         except StopIteration:
             success = False
+            self.group_count = temp_group_count
             i.rewind(i.index - index)
             self.extend = False
             self.inv_ext = temp_inv_ext
@@ -2306,6 +2325,7 @@ class WcParse(Generic[AnyStr]):
 
         self.in_list = temp_in_list
         self.in_inv = temp_in_inv
+        self.capture = temp_capture
         self.ext_empty = temp_ext_empty
 
         self.group_has_dot = has_dot

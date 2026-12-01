@@ -1405,6 +1405,27 @@ EMPTY_PATH_CASES = [
     ('.*', False),
     ('*.', False),
     ('*(.)', True),
+    # Inverse groups inside other groups
+    ('@(!(a))', True),
+    ('@(!(a)|b)', True),
+    ('@(b|!(a))', True),
+    ('+(!(a))', True),
+    ('@(@(!(a)))', True),
+    ('@(!(a)!(b))', True),
+    ('@(!(a)?(x))', True),
+    ('@(!(a*))', True),
+    ('@(!(?))', True),
+    ('@(!(+(a)))', True),
+    ('@(!(a))*', True),
+    ('@(!(*))', False),
+    ('@(!(a|))', False),
+    ('@(!(*(a)))', False),
+    ('!(+(!(a)))', False),
+    ('!(@(!(a)))', False),
+    ('!(@(!(a)!(b)))', False),
+    ('!(!(!()|))', True),
+    ('!(!(!(!()|)))', False),
+    ('!(!(!()|)|!(!()|))', True),
 ]
 
 
@@ -1423,6 +1444,8 @@ def test_empty_path(pattern, expected, as_bytes, dotmatch):
 
     assert fnmatch.fnmatch(path, pattern, flags=flags) is expected
     assert (path in fnmatch.filter([path], pattern, flags=flags)) is expected
+    regex = fnmatch.translate(pattern, flags=flags | fnmatch.CAPTURE)[0][0]
+    assert bool(re.match(regex, path)) is expected
 
 
 @pytest.mark.parametrize('pattern', ['*', '**', '*****', '', '?', 'a*', '*a', '[a]*'])

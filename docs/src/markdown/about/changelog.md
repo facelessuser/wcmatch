@@ -30,6 +30,18 @@
     paths whose `.` or `..` components would otherwise hide the invalid root.
 -   **FIX**: Fix two nested `EXTGLOB`/`EXTMATCH` `!(...)` groups, e.g. `!(!(.hidden))` or `@(!(!(.*)))`, matching the
     leading dot of a file name when `DOTGLOB`/`DOTMATCH` is disabled. Neither Bash nor `CAPTURE` matched such names.
+-   **FIX**: Fix an `EXTGLOB`/`EXTMATCH` `!(...)` group inside another group not matching an empty path, e.g. `@(!(a))`
+    with `CAPTURE`, or `@(!(a)|b)` and `+(!(a))` with or without it.
+-   **FIX**: Fix a `ValueError` for some patterns with nested `EXTGLOB`/`EXTMATCH` `!(...)` groups, e.g. `!(!(!()|))`
+    with `CAPTURE`, or `!(!(!()|)|!(!()|))`.
+-   **FIX**: Fix `CAPTURE` changing what some patterns with nested `EXTGLOB`/`EXTMATCH` `!(...)` groups match, e.g.
+    `+(!(!(!(b*))))*` did not match `b`. Everything inside a `!(...)` group is now parsed the same way with and without
+    `CAPTURE`. The text may be divided differently between the capturing groups.
+-   **FIX**: Fix an `EXTGLOB`/`EXTMATCH` `!(...)` group in a `?(...)` or `*(...)` group which is a whole alternative of
+    another group, e.g. `@(?(!(*.py))|x)` did not match `a.pyc`.
+-   **FIX**: Fix an `EXTGLOB`/`EXTMATCH` `@(...)` or `+(...)` group that can match nothing, inside another group, letting
+    a literal dot after it match the leading dot of a file name without `CAPTURE`, e.g. `@(x|@(?(a)).b)` matched `.b`.
+    A few unusual patterns that Bash matches this way no longer match, e.g. `*(@(?(a)).).` no longer matches `...`.
 
 ## 12.0.4
 

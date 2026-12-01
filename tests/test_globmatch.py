@@ -406,7 +406,12 @@ EMPTY_COMPONENT_CASES = [
     ('**/?(a)/x', 'q/a/x', True),
     ('*/*(a)', 'src/', False),
     ('*/*(a)', 'src/a', True),
+    ('src/@(!(a))', 'src/', False),
+    ('src/+(!(a)|b)', 'src/', False),
+    ('src/@(!(a))/x', 'src//x', False),
+    ('src/@(!(a))', 'src/b', True),
     # An empty path can still match a group that can match nothing, as it can for Bash
+    ('@(!(a))', '', True),
     ('*(a|b|c)', '', True),
     ('*(a)', '', True),
     ('?(a)', '', True),
@@ -494,6 +499,20 @@ EMPTY_PATH_CASES = [
     ('.*', False),
     ('*.', False),
     ('*(.)', True),
+    # Inverse groups inside other groups
+    ('@(!(a))', True),
+    ('@(!(a)|b)', True),
+    ('+(!(a))', True),
+    ('@(@(!(a)))', True),
+    ('@(!(a)!(b))', True),
+    ('@(!(a*))', True),
+    ('@(!(*))', False),
+    ('@(!(a|))', False),
+    ('!(+(!(a)))', False),
+    ('!(@(!(a)))', False),
+    ('!(!(!()|))', True),
+    ('!(!(!(!()|)))', False),
+    ('!(!(!()|)|!(!()|))', True),
 ]
 
 EMPTY_PATH_PATHNAME_CASES = [
@@ -512,6 +531,10 @@ EMPTY_PATH_PATHNAME_CASES = [
     ('**/', False),
     ('**/x', False),
     ('*/**', False),
+    ('**/@(!(a))', False),
+    ('x/@(!(a))', False),
+    ('@(!(a))/x', False),
+    ('@(!(a))/@(!(a))', False),
 ]
 
 
