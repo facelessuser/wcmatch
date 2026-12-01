@@ -1070,6 +1070,9 @@ class WcParse(Generic[AnyStr]):
         self.leading_globstar = None  # type: tuple[int, str, str] | None
         self.anchor = bool(flags & _ANCHOR)
         self.nodotdir = bool(flags & NODOTDIR)
+        # With `DOTMATCH`, wildcards that start with a dot can match `.` and `..`, which a `globstar` cannot absorb,
+        # unless `NODOTDIR` stops them
+        self.match_dots = self.dot and not self.nodotdir
         self.numrange = bool(flags & NUMRANGE)
         self.capture = self.translate and bool(flags & CAPTURE)
         self.case_sensitive = get_case(flags)
@@ -1077,6 +1080,14 @@ class WcParse(Generic[AnyStr]):
         # No path component comes before the one being parsed, so an empty path can still match, as for Bash
         self.first_component = False
         self.emitted_star = -1
+        # Where the last `globstar` was stored, if the text after it can be made atomic, and the stretches between
+        # `globstar`s that can be made atomic as the indexes of their first and last pieces.
+        self.globstar_index = -1
+        self.globstar_atomic = True
+        self.globstar_spans = []  # type: list[tuple[int, int]]
+        # If the path component being parsed is only dots so far, and if it is only groups that can match nothing so far
+        self.globstar_dots = False
+        self.globstar_skippable = False
         self.flags = flags
         self.inv_ext = 0
         self.tail_id = 0
@@ -1930,6 +1941,7 @@ class WcParse(Generic[AnyStr]):
                     # Replace the last path separator
                     current[-1] = self.need_sep
                     current.append(value)
+                self._track_globstar(len(current) - 1)
                 self.consume_path_sep(i)
                 current.append(self.globstar_div)
             else:
@@ -2359,6 +2371,52 @@ class WcParse(Generic[AnyStr]):
         except StopIteration:
             pass
 
+    def _track_globstar(self, index: int) -> None:
+        """
+        Track a `globstar` that was stored at `index`.
+
+        The text between this `globstar` and the previous one can be made atomic if nothing in it can match a name that
+        a `globstar` cannot absorb. A hidden name is one, which an extended glob group with an alternative that starts
+        with a dot can match, and so is `.` and `..`, which a component of dots followed by a wildcard can match.
+
+        A matcher that checks the symlinks captured `globstar`s consume matches again with the `globstar`s forbidden
+        from consuming a symlink. Then the first match of the text between two `globstar`s is not always as good as any
+        other, so it matches again without atomic groups.
+        """
+
+        if self.globstar_index != -1 and self.globstar_atomic:
+            # The text ends before the path separator that is now a lookahead, which is right before this `globstar`
+            self.globstar_spans.append((self.globstar_index, index - 1))
+        self.globstar_index = index
+        self.globstar_atomic = True
+
+    def atomic_globstars(self, parts: list[str]) -> None:
+        """
+        Wrap a `globstar` that is followed by another `globstar` in an atomic group, along with the text between them.
+
+        Like the star of a segment, the first match of the text between two `globstar`s is as good as any other, as the
+        next `globstar` can absorb any difference. The text between them starts and ends at a path separator, and
+        nothing in it matches a path separator, so it matches whole path components. Where it ends only depends on where
+        it starts, however its own stars, number ranges, and groups match inside a component. A `globstar` cannot absorb
+        a hidden name though, or `.` and `..` with `DOTMATCH`, so text that can match one, which is tracked as it is
+        parsed, leaves its `globstar`s alone. Without this, `globstar`s backtrack into every place the text between
+        them could match.
+
+        The last `globstar` is not made atomic. What follows it, such as a star, may need it to match more.
+        """
+
+        for start, end in self.globstar_spans:
+            parts[start] = type(parts[start])(f'(?>{parts[start]}')
+            parts[end] = type(parts[end])(f'{parts[end]})')
+            if self.leading_globstar is not None and self.leading_globstar[0] == start:
+                # The pattern's `globstar` is swapped out by its stored form
+                index, _, plain = self.leading_globstar
+                self.leading_globstar = (index, parts[start], f'(?>{plain}')
+
+        self.globstar_index = -1
+        self.globstar_atomic = True
+        self.globstar_spans = []
+
     def atomic_stars(self, parts: list[str]) -> None:
         """
         Wrap non-extended-glob single stars, except the last, in atomic groups.
@@ -2411,6 +2469,11 @@ class WcParse(Generic[AnyStr]):
 
         self.set_after_start()
         i = util.StringIter(pattern)
+        self.globstar_index = -1
+        self.globstar_atomic = True
+        self.globstar_spans = []
+        self.globstar_dots = False
+        self.globstar_skippable = False
 
         root_specified = False
         has_drive = False
@@ -2448,7 +2511,30 @@ class WcParse(Generic[AnyStr]):
 
             index = i.index
 
+            # With `DOTMATCH`, a component of dots followed by something that can match nothing or a dot, like `.*`, can
+            # match `.` and `..`, which a `globstar` cannot absorb, unless `NODOTDIR` is enabled
+            prior_dots = self.globstar_dots
+            dots = prior_dots and self.match_dots
+            self.globstar_dots = c == '.' and (prior_dots or self.after_start)
+            if dots and c in '*?[<':
+                self.globstar_atomic = False
+
+            # Without `DOTMATCH`, a dot after only groups that can match nothing, like `?(a).b`, can start a hidden
+            # name, which a `globstar` cannot absorb, while the same component can also match a name that it can
+            skippable = self.globstar_skippable
+            self.globstar_skippable = False
+            if skippable and c == '.' and not self.dot:
+                self.globstar_atomic = False
+
+            after_start = self.after_start
             if self.extend and c in EXT_TYPES and self.parse_extend(c, i, current, True):
+                self.globstar_skippable = (
+                    (skippable or after_start) and isinstance(current[-1], ExtGroup) and current[-1].optional
+                )
+                # A group with an alternative that starts with a dot can match a hidden name, which a `globstar` cannot,
+                # unless `DOTMATCH` lets it and `NODOTDIR` keeps the group from matching `.` and `..`
+                if (self.group_has_dot and not (self.dot and self.nodotdir)) or dots:
+                    self.globstar_atomic = False
                 self.update_dir_state()
                 continue
 
@@ -2483,6 +2569,9 @@ class WcParse(Generic[AnyStr]):
                         self.matchbase = False
                     current.append(value)
                 except DotException:
+                    # The dot is parsed next, as if it had not been escaped
+                    self.globstar_dots = prior_dots
+                    self.globstar_skippable = skippable
                     continue
                 except StopIteration:
                     # Escapes nothing, ignore
@@ -2502,6 +2591,7 @@ class WcParse(Generic[AnyStr]):
 
         self.atomic_stars(current)
         self._close_root(current)
+        self.atomic_globstars(current)
 
         # A trailing `globstar` divider or path separator already matches any trailing separators
         if self.pathname and current[-1] not in (self.globstar_div, self.sep + _ONE_OR_MORE):

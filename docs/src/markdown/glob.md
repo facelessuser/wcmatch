@@ -871,6 +871,14 @@ glob.glob(['..', '!.*'], flags=glob.NEGATE | glob.NODOTDIR)
 glob.glob(['..', '!..'], flags=glob.NEGATE | glob.NODOTDIR)
 ```
 
+When combined with [`DOTGLOB`](#dotglob), `NODOTDIR` also keeps matching fast when a pattern has several `**` with
+text between them that starts with a dot, such as `**/.*/**/test/**/*.py` or `**/@(src|.cache)/**/test/**/*.py`. A `**`
+cannot match `.` and `..`, so without `NODOTDIR` the time to reject a long path can grow quickly with every such `**`.
+See [Security Considerations](./index.md#security-considerations).
+
+[`SCANDOTDIR`](#scandotdir) makes [`glob`](#glob) return `.` and `..` from a directory scan, which `NODOTDIR` stops a
+"magic" pattern like `.*` from matching, so enabling both is rarely practical.
+
 > [!new] New 7.0
 > `NODOTDIR` was added in 7.0.
 

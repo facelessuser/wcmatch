@@ -5,6 +5,16 @@
 -   **BREAK**: On Windows, treat junctions, which include volumes mounted on a folder, the same as symlinks. A `**` no
     longer traverses them unless `FOLLOW`, or `***` with `GLOBSTARLONG`, is used, and `WcMatch` no longer crawls them
     unless `SYMLINKS` is used.
+-   **FIX**: Fix a pattern with several `**` (`GLOBSTAR`) and text between them, e.g. `**/src/**/test/**/*.py`, taking
+    seconds to reject a long path that does not match, as the time grew quickly with every `**`. The text between two
+    `**` is now only matched once, as it already was for a single `*`, so the time grows linearly with the length of
+    the path. This includes stars, number ranges, and extended glob groups between the `**`, and it applies to
+    `REALPATH` as well. Some cases are not improved, as the text can match a name that a `**` cannot: a group with an
+    alternative that starts with a dot, e.g. `@(src|.cache)`, a dot after only groups that can match nothing, e.g.
+    `?(a).git`, a wildcard like `.*` that can match `.` and `..` with `DOTMATCH`, and, with `REALPATH`, a path that
+    exists and crosses a symlink. Enabling `NODOTDIR` along with `DOTMATCH` avoids all of these except the symlink
+    case. The `GLOBSTAR` flag is now listed in the security considerations. Issue found by (@msoltanov) and
+    (@GeniusKangaroo).
 -   **FIX**: `fnmatch` allows inputs of `pathlib` objects, so fix typing to reflect that.
 -   **FIX**: Improve typing for filter functions.
 -   **FIX**: Improve `glob` performance with `GLOBSTAR`. A directory is no longer searched again for every way a
