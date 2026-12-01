@@ -9,6 +9,7 @@ made difference in implementation.
 3. We escape with backslashes not `[]`.
 4. A Window's path separator will be two backslashes in a pattern due to escape logic, not one.
 """
+import collections
 import contextlib
 from wcmatch import glob
 from wcmatch import pathlib
@@ -2145,3 +2146,149 @@ class TestInputTypes(unittest.TestCase):
         """Test empty patterns with current working directory."""
 
         self.assertEqual(glob.glob([], root_dir='.'), [])
+
+
+@pytest.mark.parametrize('as_bytes', [False, True])
+@pytest.mark.parametrize(
+    'pattern,expected',
+    [
+        ('**/*/**/*.txt', {'a/a/x.txt': 2, 'a/a/a/x.txt': 3}),
+        ('**/a/**/*.txt', {'a/a/x.txt': 2, 'a/a/a/x.txt': 3}),
+        ('**/*/**/*/**/*.txt', {'a/a/x.txt': 1, 'a/a/a/x.txt': 3}),
+        (
+            '**/a/**',
+            {
+                'a/': 1, 'a/a': 1, 'a/a/': 1, 'a/a/x.txt': 2, 'a/a/a': 2, 'a/a/a/': 1, 'a/a/a/x.txt': 3
+            }
+        ),
+        ('**/*/**/../x.txt', {'a/a/a/../x.txt': 3})
+    ]
+)
+def test_overlapping_globstar_results(tmp_path, as_bytes, pattern, expected):
+    """A result is unique by default, otherwise it is returned once for each way the pattern matches it."""
+
+    (tmp_path / 'a' / 'a' / 'a').mkdir(parents=True)
+    (tmp_path / 'a' / 'a' / 'x.txt').touch()
+    (tmp_path / 'a' / 'a' / 'a' / 'x.txt').touch()
+    root = str(tmp_path)
+    expected = {os.path.join(*k.split('/')): v for k, v in expected.items()}
+    if as_bytes:
+        root = os.fsencode(root)
+        pattern = os.fsencode(pattern)
+        expected = {os.fsencode(k): v for k, v in expected.items()}
+
+    results = glob.glob(pattern, root_dir=root, flags=glob.GLOBSTAR)
+    assert sorted(results) == sorted(expected)
+
+    results = glob.glob(pattern, root_dir=root, flags=glob.GLOBSTAR | glob.NOUNIQUE)
+    assert collections.Counter(results) == expected
+
+
+@pytest.mark.parametrize('flags', [0, glob.NOUNIQUE, glob.FOLLOW])
+@pytest.mark.parametrize(
+    'pattern',
+    ['**/*.txt', '**/*/*.txt', '**/b/**/*.txt', '**/*/**/*.txt', '**/*/**/*/**/*.txt']
+)
+def test_globstar_lists_each_directory_once(tmp_path, monkeypatch, pattern, flags):
+    """No matter how many ways there are to reach a directory, it should only be searched once."""
+
+    (tmp_path / 'b' / 'b' / 'b' / 'b').mkdir(parents=True)
+    (tmp_path / 'b' / 'b' / 'b' / 'b' / 'x.txt').touch()
+
+    listed = []
+    scandir = os.scandir
+
+    def record(path):
+        listed.append(path)
+        return scandir(path)
+
+    monkeypatch.setattr('wcmatch.glob.os.scandir', record)
+
+    assert glob.glob(pattern, root_dir=str(tmp_path), flags=glob.GLOBSTAR | flags)
+    assert len(listed) == len(set(listed)) == 5
+
+
+def _unique_tree(root):
+    """Create a tree where there is often more than one way to reach a file."""
+
+    (root / 'a' / 'a' / '.h').mkdir(parents=True)
+    for name in ('x.txt', 'a/a/x.txt', 'a/a/.h/x.txt'):
+        (root / name).touch()
+
+
+@pytest.mark.parametrize('flags', [0, glob.SCANDOTDIR, glob.SCANDOTDIR | glob.NODOTDIR, glob.NODOTDIR])
+@pytest.mark.parametrize(
+    'pattern',
+    ['**', '**/', '**/*.txt', '**/*/**/*.txt', '**/a/**', 'a/**/', '*/a/*', '**/./**/*.txt']
+)
+def test_single_pattern_keeps_no_results(tmp_path, pattern, flags):
+    """A single pattern that cannot find duplicates should return unique results without retaining them."""
+
+    _unique_tree(tmp_path)
+    walker = glob.Glob(pattern, root_dir=str(tmp_path), flags=glob.GLOBSTAR | flags)
+    results = list(walker.glob())
+
+    assert results
+    assert len(results) == len(set(results))
+    assert not walker.seen
+
+
+@pytest.mark.parametrize(
+    'pattern,flags',
+    [
+        ('**/a/**/', 0),
+        ('**/a/**', glob.MARK),
+        ('**/a/**/', glob.SCANDOTDIR)
+    ]
+)
+def test_single_pattern_filters_duplicates(tmp_path, pattern, flags):
+    """A single pattern that can find the same path in two ways must filter the results."""
+
+    _unique_tree(tmp_path)
+    flags |= glob.GLOBSTAR
+    results = glob.glob(pattern, root_dir=str(tmp_path), flags=flags)
+    assert len(results) == len(set(results))
+
+    # Confirm that this is a case with duplicates to filter.
+    repeats = glob.glob(pattern, root_dir=str(tmp_path), flags=flags | glob.NOUNIQUE)
+    assert len(repeats) > len(set(repeats))
+    assert set(repeats) == set(results)
+
+
+@pytest.mark.parametrize(
+    'pattern,flags',
+    [
+        ('**/a/**', 0),
+        ('**/a/**/', 0),
+        ('**/./**/*.txt', 0),
+        ('**/.*/**/*.txt', glob.SCANDOTDIR),
+        ('**/*/**/*.txt', glob.SCANDOTDIR),
+        ('**/*.txt', 0)
+    ]
+)
+def test_single_pattern_pathlib_unique(tmp_path, pattern, flags):
+    """`pathlib` normalizes paths, but should still only return unique results."""
+
+    _unique_tree(tmp_path)
+    results = list(pathlib.Path(str(tmp_path)).glob(pattern, flags=glob.GLOBSTAR | flags))
+    assert results
+    assert len(results) == len(set(results))
+
+
+@pytest.mark.parametrize(
+    'patterns,flags',
+    [
+        (['**/*.txt', 'a/**'], 0),
+        ('{**/*.txt,a/**}', glob.BRACE),
+        ('**/*.txt|a/**', glob.SPLIT)
+    ]
+)
+def test_multiple_patterns_keep_results(tmp_path, patterns, flags):
+    """Multiple patterns must retain results to filter duplicates."""
+
+    _unique_tree(tmp_path)
+    walker = glob.Glob(patterns, root_dir=str(tmp_path), flags=glob.GLOBSTAR | flags)
+    results = list(walker.glob())
+
+    assert len(results) == len(set(results))
+    assert walker.seen

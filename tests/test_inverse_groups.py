@@ -414,6 +414,31 @@ CASES = [
     # If the patterns match every text, the group cannot match any, and if they match only nothing, it matches nothing
     ('!(!()|?(a))', [], ['a', 'b', 'ab']),
     ('!(!())', [], ['a', 'ab']),
+    # Patterns that match nothing at all, as an inverse group of patterns that match every text does
+    ('!(!(!()|))', ['a', 'ab'], []),
+    ('!(!(!(!()|)))', [], ['a', 'ab']),
+    ('!(!(@(!()|)))', ['a', 'ab'], []),
+    ('!(!(!()|?()))', ['a', 'ab'], []),
+    ('!(!(!()|)|!(!()|))', ['a', 'ab'], []),
+    # Patterns that match every text except the empty string leave only that for the group around them
+    ('!(!()|a)', [''], ['a', 'b', 'ab']),
+    # Two inverse groups are their patterns, even when what follows them is not known
+    ('+(!(!(a*)))', ['a', 'aa', 'abab'], ['b', 'ba']),
+    ('*(b|!(!(a*)).)', ['b', 'ab.', 'bb'], ['b.b']),
+    ('+(!(!(!(b*))))*', ['b', 'a', 'ab'], []),
+    ('+(!(!(@(b*|aa))))', ['aa', 'b', 'aab'], ['a', 'ab']),
+    ('*(*(a.)b|@(!(!(*.))))', ['b.b', 'b'], ['a']),
+    ('*(a?(!(a.))|@(!(!(.|*b))))', ['b.', 'ab'], ['x', 'bx']),
+    ('!(!(!(*.|?)))*', ['a.', 'ab'], []),
+    # A group that is merged into its parent, which adds an empty slot, ends the inverse groups in it
+    ('@(?(!(*.py))|x)', ['a.pyc', 'b', 'x'], ['a.py']),
+    ('@(?(!(*.py))|x).txt', ['a.pyc.txt', 'x.txt'], ['a.py.txt']),
+    ('@(x|?(!(a*)))', ['b', 'x'], ['ab']),
+    ('+(?(!(*.py))|x)', ['a.pyc', 'x'], ['a.py']),
+    ('@(?(!(*b)a)|x)', ['abca', 'xa', 'x'], ['ba']),
+    ('+(*(!(*.py))|x)', ['a.pyc', 'x'], []),
+    ('!(?(!(*.py)))', ['a.py'], ['a.pyc']),
+    ('b!(?(.!(*a)))', ['b.a', 'bx'], ['b.']),
 ]
 
 
@@ -735,6 +760,39 @@ BASH_DOT_CASES = [
     ('*(?(a)).b', ['.b', 'a.b']),
     ('?(?(a)).b', ['.b', 'a.b']),
     ('@(?(a))b', ['b', 'ab']),
+    # The same applies to such a group inside another group
+    ('@(x|@(?(a)).b)', ['a.b']),
+    ('@(@(?(a)).b|x)', ['a.b']),
+    ('+(x|@(*(a)).b)', ['a.b']),
+    ('@(x|+(?(a)).b)', ['a.b']),
+    ('?(x|@(?(a)).b)', ['a.b']),
+    ('*(x|@(?(a)).b)', ['a.b']),
+    ('?(@(?(a)).)b', ['b', 'a.b']),
+    ('@(x|@(@(?(a))).b)', ['a.b']),
+    ('@(x|@(?(a))b)', ['b', 'ab']),
+    ('@(x|@(?(.a)).b)', ['.b']),
+    # Two inverse groups cannot match a leading dot, even if the patterns inside them start with one
+    ('!(!(.b))', []),
+    ('@(!(!(.b)))', []),
+    ('!(!(.*))', []),
+    ('!(!(*|.*))', ['a', 'b', 'ab', 'a.b', 'xb']),
+    ('!(@(!(.b)))', []),
+    ('!(!(@(.b)))', []),
+    ('!(!(?(.)b))', ['b']),
+    ('!(!(!(.b)))', ['a', 'b', 'ab', 'a.b', 'xb']),
+    ('!(!(!(!(.b))))', []),
+    ('@(!(!(.b))|a)', ['a']),
+    ('@(!(!(.b))|.a)', ['.a']),
+    ('?(!(!(.b)))', []),
+    ('*(!(!(.b)))', []),
+    ('+(!(!(.b)))', []),
+    ('?(!(!(a))).b', ['.b', 'a.b']),
+    ('*(!(!(a))).b', ['.b', 'a.b']),
+    ('@(!(!(a))).b', ['a.b']),
+    ('+(!(!(a))).b', ['a.b']),
+    ('a!(!(.b))', ['a.b']),
+    ('!(!(.b))*', []),
+    ('!(!(.))b', []),
 ]
 
 
@@ -745,15 +803,34 @@ def test_dot_in_groups_follows_bash(pattern, expected):
     assert [n for n in BASH_DOT_NAMES if fn_match(n, pattern)] == expected, pattern
     assert [n for n in BASH_DOT_NAMES if glob_match(n, pattern)] == expected, pattern
 
+    for module, flag in ((fnmatch, fnmatch.EXTMATCH), (glob, glob.EXTGLOB)):
+        regex = re.compile(module.translate(pattern, flags=flag | module.CAPTURE)[0][0])
+        assert [n for n in BASH_DOT_NAMES if regex.match(n)] == expected, pattern
+
 
 @pytest.mark.parametrize('matcher', [fn_match, glob_match])
-@pytest.mark.parametrize('pattern', ['@(?(a)).hidden', '+(?(a)).hidden', '@(*(a)).hidden', '@(@(?(a))).hidden'])
+@pytest.mark.parametrize(
+    'pattern',
+    [
+        '@(?(a)).hidden', '+(?(a)).hidden', '@(*(a)).hidden', '@(@(?(a))).hidden', '@(x|@(?(a)).hidden)',
+        '+(x|@(*(a)).hidden)'
+    ]
+)
 def test_required_groups_that_can_be_empty_do_not_start_on_a_dot(matcher, pattern):
     """A group that must match something cannot be skipped to let a literal dot be the leading dot."""
 
     names = ['.hidden', 'hidden', 'a.hidden']
     assert [n for n in names if matcher(n, pattern)] == ['a.hidden'], pattern
     assert [n for n in names if matcher(n, pattern, flags=fnmatch.DOTMATCH)] == ['.hidden', 'a.hidden'], pattern
+
+
+@MATCHERS
+@pytest.mark.parametrize('pattern', ['!(!(.hidden))', '@(!(!(.hidden)))', '+(!(!(.hidden)))', '!(!(.*))'])
+def test_two_inverse_groups_do_not_start_on_a_dot(matcher, pattern):
+    """A literal dot inside two inverse groups only matches a leading dot with `DOTMATCH`."""
+
+    assert not matcher('.hidden', pattern)
+    assert matcher('.hidden', pattern, flags=fnmatch.DOTMATCH)
 
 
 PATH_CASES = [
@@ -772,6 +849,10 @@ PATH_CASES = [
     ('@(!(*.js)*)/x', ['d/x'], ['.d/x', 'd/x']),
     ('+(!(*.js)*)/*', VISIBLE, EVERY_D),
     ('!(*.js)@(*)/x', ['d/x'], ['.d/x', 'd/x']),
+    ('!(!(.env))', [], ['.env']),
+    ('d/!(!(.env))', [], ['d/.env']),
+    ('*/!(!(.env|x))', ['d/x'], ['.d/.env', '.d/x', 'd/.env', 'd/x']),
+    ('@(!(!(.d)))/x', [], ['.d/x']),
 ]
 
 
@@ -992,6 +1073,10 @@ def test_inverse_exact_group_too_large(matcher):
         ('!(!(a)|b)*', 'abc', ('a', None)),
         ('!(?(!(a)))', 'a', ('a', None, None)),
         ('@(!(!(a)))b', 'ab', ('a', 'a', None)),
+        ('!(!(*b|a))*', 'a', ('a', None)),
+        ('+(!(!(a*)))', 'abab', ('abab', 'ab', None)),
+        ('!(@(a)|*(b))@(c)', 'xc', ('x', None, None, 'c')),
+        ('!(!(@(a)*(b)))@(c)', 'abbc', ('abb', None, None, None, 'c')),
     ]
 )
 def test_inverse_exact_capture(pattern, name, groups):

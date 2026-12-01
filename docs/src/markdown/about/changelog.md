@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+-   **BREAK**: On Windows, treat junctions, which include volumes mounted on a folder, the same as symlinks. A `**` no
+    longer traverses them unless `FOLLOW`, or `***` with `GLOBSTARLONG`, is used, and `WcMatch` no longer crawls them
+    unless `SYMLINKS` is used.
 -   **FIX**: Fix a pattern with several `**` (`GLOBSTAR`) and text between them, e.g. `**/src/**/test/**/*.py`, taking
     seconds to reject a long path that does not match, as the time grew quickly with every `**`. The text between two
     `**` is now only matched once, as it already was for a single `*`, so the time grows linearly with the length of
@@ -11,6 +14,16 @@
     `?(a).git`, a wildcard like `.*` that can match `.` and `..` with `DOTMATCH`, and, with `REALPATH`, a path that
     exists and crosses a symlink. Enabling `NODOTDIR` along with `DOTMATCH` avoids all of these except the symlink
     case. The `GLOBSTAR` flag is now listed in the security considerations.
+-   **FIX**: `fnmatch` allows inputs of `pathlib` objects, so fix typing to reflect that.
+-   **FIX**: Improve typing for filter functions.
+-   **FIX**: Improve `glob` performance with `GLOBSTAR`. A directory is no longer searched again for every way a
+    pattern can reach it, which was very slow for patterns with more than one `**`, e.g. `**/*/**/*.py`. The results
+    are unchanged, including how often each is returned with `NOUNIQUE`, but they may be returned in a different order.
+-   **FIX**: `glob` no longer keeps a set of returned files, to filter out duplicates, when a single pattern cannot
+    return any, so `iglob` doesn't use more memory with each result.
+-   **FIX**: Fix a single pattern returning a file more than once with `SCANDOTDIR`, e.g. `**/*/**/*.txt`.
+-   **FIX**: Improve `globfilter` performance with `REALPATH`. A directory is now checked for being a symlink once per
+    call instead of once for every file name under it, so a change made to it during a call may not be noticed.
 -   **FIX**: Fix a pattern with several `*` failing to match when a number range (`NUMRANGE`) with no upper bound
     follows one of them, e.g. `*<5->*0` did not match `100`. This was a regression introduced in 11.2. Such a range now
     tries the shortest number first, so with `CAPTURE`, the text may be divided differently between a group that holds
@@ -24,6 +37,20 @@
     `MATCHBASE`, a `**` is implied before the pattern, so only `''` and `**` match it.
 -   **FIX**: Reject relative `REALPATH` matches when `root_dir` is missing or is not a directory, including Windows
     paths whose `.` or `..` components would otherwise hide the invalid root.
+-   **FIX**: Fix two nested `EXTGLOB`/`EXTMATCH` `!(...)` groups, e.g. `!(!(.hidden))` or `@(!(!(.*)))`, matching the
+    leading dot of a file name when `DOTGLOB`/`DOTMATCH` is disabled. Neither Bash nor `CAPTURE` matched such names.
+-   **FIX**: Fix an `EXTGLOB`/`EXTMATCH` `!(...)` group inside another group not matching an empty path, e.g. `@(!(a))`
+    with `CAPTURE`, or `@(!(a)|b)` and `+(!(a))` with or without it.
+-   **FIX**: Fix a `ValueError` for some patterns with nested `EXTGLOB`/`EXTMATCH` `!(...)` groups, e.g. `!(!(!()|))`
+    with `CAPTURE`, or `!(!(!()|)|!(!()|))`.
+-   **FIX**: Fix `CAPTURE` changing what some patterns with nested `EXTGLOB`/`EXTMATCH` `!(...)` groups match, e.g.
+    `+(!(!(!(b*))))*` did not match `b`. Everything inside a `!(...)` group is now parsed the same way with and without
+    `CAPTURE`. The text may be divided differently between the capturing groups.
+-   **FIX**: Fix an `EXTGLOB`/`EXTMATCH` `!(...)` group in a `?(...)` or `*(...)` group which is a whole alternative of
+    another group, e.g. `@(?(!(*.py))|x)` did not match `a.pyc`.
+-   **FIX**: Fix an `EXTGLOB`/`EXTMATCH` `@(...)` or `+(...)` group that can match nothing, inside another group, letting
+    a literal dot after it match the leading dot of a file name without `CAPTURE`, e.g. `@(x|@(?(a)).b)` matched `.b`.
+    A few unusual patterns that Bash matches this way no longer match, e.g. `*(@(?(a)).).` no longer matches `...`.
 
 ## 12.0.4
 

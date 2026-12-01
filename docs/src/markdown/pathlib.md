@@ -55,7 +55,8 @@ matching:
     ensure duplicate results are filtered out. This only occurs when more than one inclusive pattern is given, or a
     pattern is expanded into multiple, inclusive patterns via [`BRACE`](#brace) or [`SPLIT`](#split). When
     this occurs, an internal set is kept to track the results returned so that duplicates can be filtered. This will not
-    occur if only a single, inclusive pattern is given or the [`NOUNIQUE`](#nounique) flag is specified.
+    occur if only a single, inclusive pattern is given or the [`NOUNIQUE`](#nounique) flag is specified, with the few
+    exceptions described under [`NOUNIQUE`](#nounique).
 
 -   Python's [`pathlib`][pathlib] has logic to ignore `.` when used as a directory in both the file path and glob
     pattern. We do not alter how [`pathlib`][pathlib] stores paths, but our implementation allows explicit use of `.` as
@@ -406,7 +407,8 @@ When `MINUSNEGATE` is used with [`NEGATE`](#negate), exclusion patterns are reco
 
 > [!new] New 10.0
 
-When `GLOBSTARLONG` is enabled `***` will act like `**`, but will cause symlinks to be traversed as well.
+When `GLOBSTARLONG` is enabled `***` will act like `**`, but will cause symlinks to be traversed as well. Be aware
+of the [risks of traversing symlinks](#follow).
 
 Enabling `GLOBSTARLONG` automatically enables [`GLOBSTAR`](#globstar).
 
@@ -421,6 +423,26 @@ implicit leading `**` that [`MATCHBASE`](#matchbase) applies to act as an implic
 `FOLLOW` will have no affect if using [`GLOBSTARLONG`](#globstarlong) and an explicit `***` will be required to traverse
 a symlink. `FOLLOW` will have an affect if enabled with [`GLOBSTARLONG`](#globstarlong) and [`MATCHBASE`](#matchbase)
 and will cause the implicit leading `**` that `MATCHBASE` applies to act as an implicit `***`.
+
+> [!warning] Symlink Traversal Risks
+> Only traverse symlinks in directories that you trust.
+>
+> -   A symlink can lead outside of the directory being searched, so files elsewhere on the system can be returned or
+>     matched.
+> -   Loops are not detected. A symlink that points back to a directory containing it is traversed over and over until
+>     the operating system refuses to resolve the path. Just two such symlinks can create billions of paths, far too
+>     many to finish searching, and the results can exhaust memory.
+> -   Loops are not needed to cause this. A chain of a few dozen directories, each with two symlinks to the next one,
+>     also creates billions of paths.
+>
+> Not using `FOLLOW` or `***` does not avoid every symlink. It only keeps `**` from traversing them, while other parts
+> of a pattern, such as `*` or a literal name, still do. And as symlinks are checked while a search is running, no
+> symlink rule can be relied upon if the directory is changed during the search.
+
+> [!note] Windows Junctions
+> On Windows, junctions are treated the same as symlink directories. This includes volumes mounted on a folder, which
+> Windows identifies in the same way as junctions. So `**` will not traverse a drive mounted on a folder unless
+> [`FOLLOW`](#follow) (or `***` with [`GLOBSTARLONG`](#globstarlong)) is used.
 
 #### `pathlib.REALPATH, pathlib.P` {: #realpath}
 
@@ -665,6 +687,11 @@ pattern expansions due to [`BRACE`](#brace) or [`SPLIT`](#split) will act as if 
 provided, and will trigger the duplicate filtering logic. Lastly, if [`SCANDOTDIR`](#scandotdir) is enabled, even
 singular inclusive patterns will trigger duplicate filtering logic to protect against cases where `pathlib` will
 normalize two unique results to be the same path, such as `.hidden` and `.hidden/.` which get normalized to `.hidden`.
+For the same reason, a single pattern will trigger the logic if it contains `.` as a literal directory.
+
+A single pattern will also trigger the duplicate filtering logic if it has a [`GLOBSTAR`](#globstar) (`**`) at the end
+and another one earlier. For instance, `**/a/**` can match the directory `a/a` in two ways, once with a trailing slash
+which [`pathlib`][pathlib] removes.
 
 `NOUNIQUE` disables all of the aforementioned "unique" optimizations, but only for [`glob`](#glob) and
 [`rglob`](#rglob). Functions like [`globmatch`](#globmatch) and [`match`](#match) would get no

@@ -143,6 +143,15 @@ Not all potential performance issues are specifically related to ReDoS.
     appropriate. If the risk of pattern expansions outweighs the usefulness for the given user, the feature is optional
     and does not need to be enabled.
 
+-   Traversing symlinks, whether with the `FOLLOW` flag, `***` with `GLOBSTARLONG`, or the `SYMLINKS` flag in
+    [`wcmatch`](./wcmatch.md), carries its own risks. Loops are not detected, and just two symlinks that form loops, or
+    a few dozen directories linked in a chain, can provide so many paths that a search never practically finishes.
+    Symlinks can also lead outside of the directory being searched. On Windows, all of this applies to junctions too.
+
+    Only traverse symlinks in directories that you trust. Traversal is optional, but without these flags, other parts of
+    a pattern, such as `*` or a literal name, will still traverse symlinks. See
+    [Symlink Traversal Risks](./glob.md#follow) for more information.
+
 Below is our general guide for using Wildcard Match safely:
 
 -   Wildcard Match usage should be treated similar to regular expression usage as input patterns into Wildcard Match
@@ -160,8 +169,9 @@ enable/disable them using their own judgement.
 
 We will do our best to fix or reduce any issues brought to our attention, performance or otherwise, especially if the
 cost is reasonable to address on our side, but we do not guarantee performance in all cases. For any issues that are not
-practical to fix on our side, and are explicitly caused by the regular expression engine, we will redirect reports to
-this section within our documentation as our official answer.
+practical to fix on our side, and are either explicitly caused by the regular expression engine or are a known risk of
+an optional feature described here, we will redirect reports to this section within our documentation as our official
+answer.
 
 Lastly, and to make things abundantly clear, if you create a performance critical system where you take user input and
 use that input as the source of regular expression patterns, **you will be subject to performance based

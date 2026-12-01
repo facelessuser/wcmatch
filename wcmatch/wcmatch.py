@@ -85,6 +85,8 @@ class WcMatch(Generic[AnyStr]):
         self._directory = self._norm_slash(root_dir)  # type: AnyStr
         self._abort = False
         self._skipped = 0
+        # Whether folders in the directory being crawled are junctions, for those already looked up.
+        self._junctions = {}  # type: dict[AnyStr, bool]
         self._parse_flags(flags)
         self._sep = os.fsencode(os.sep) if isinstance(root_dir, bytes) else os.sep  # type: AnyStr
         cwd = self._get_cwd()
@@ -208,9 +210,20 @@ class WcMatch(Generic[AnyStr]):
             )
         ):
             valid = False
-        if valid and (not self.show_hidden and util.is_hidden(fullpath)):
-            valid = False
+        if valid and not self.show_hidden:
+            status = None
+            if not self.follow_links and util.SUPPORT_JUNCTION:
+                # Look the folder up only once to learn both whether it is hidden and whether it is a junction.
+                status = os.lstat(fullpath)
+                self._junctions[name] = util.is_junction_status(status)
+            valid = not util.is_hidden(fullpath, status)
         return self.on_validate_directory(base, name) if valid else valid
+
+    def _is_junction(self, base: AnyStr, name: AnyStr) -> bool:
+        """Return whether a folder is a junction."""
+
+        junction = self._junctions.get(name)
+        return util.isjunction(os.path.join(base, name)) if junction is None else junction
 
     def compare_directory(self, directory: AnyStr) -> bool:
         """Compare folder."""
@@ -275,6 +288,7 @@ class WcMatch(Generic[AnyStr]):
                 break
 
             # Remove child folders based on exclude rules
+            self._junctions.clear()
             for name in dirs[:]:
                 try:
                     if not self._valid_folder(base, name):
@@ -287,6 +301,10 @@ class WcMatch(Generic[AnyStr]):
 
                 if self.is_aborted():
                     break
+
+            # `os.walk` knows not to follow symlinks, but it will follow junctions, so remove them ourselves.
+            if not self.follow_links and util.SUPPORT_JUNCTION:
+                dirs[:] = [name for name in dirs if not self._is_junction(base, name)]
 
             # Search files if they were found
             if files and not self.is_aborted():
