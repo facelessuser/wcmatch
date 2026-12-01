@@ -17,6 +17,11 @@ BYTES: Literal[1] = 1
 
 CASE_FS = os.path.normcase('A') != os.path.normcase('a')
 
+# The reparse tag Windows gives a junction. `stat` only defines it on Windows.
+IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
+# Junctions only exist on Windows, which is where file status includes a reparse tag.
+SUPPORT_JUNCTION = hasattr(os.stat_result, 'st_reparse_tag')
+
 RE_NORM = re.compile(
     r'''(?x)
     (/|\\/)|
@@ -207,6 +212,36 @@ class Immutable:
         """Prevent mutability."""
 
         raise AttributeError('Class is immutable!')
+
+
+if sys.version_info >= (3, 12):
+    def isjunction(path: AnyStr) -> bool:
+        """Check if a path is a junction."""
+
+        return os.path.isjunction(path)
+
+    def is_junction_entry(entry: os.DirEntry[Any]) -> bool:
+        """Check if a directory entry is a junction."""
+
+        return entry.is_junction()
+
+else:
+    # Python 3.11 has no junction checks, so check the reparse tag the same way later versions do.
+    def isjunction(path: AnyStr) -> bool:
+        """Check if a path is a junction."""
+
+        try:
+            st = os.lstat(path)
+        except (OSError, ValueError):
+            return False
+        return getattr(st, 'st_reparse_tag', 0) == IO_REPARSE_TAG_MOUNT_POINT
+
+    def is_junction_entry(entry: os.DirEntry[Any]) -> bool:
+        """Check if a directory entry is a junction."""
+
+        # On Windows, this comes from the directory listing, so it does not require another system call.
+        st = entry.stat(follow_symlinks=False)
+        return getattr(st, 'st_reparse_tag', 0) == IO_REPARSE_TAG_MOUNT_POINT
 
 
 def is_hidden(path: AnyStr) -> bool:

@@ -80,6 +80,7 @@ prereleases
 recurse
 recursing
 regex
+reparse
 reparsing
 se
 sharepoint

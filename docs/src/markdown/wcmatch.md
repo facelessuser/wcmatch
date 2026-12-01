@@ -295,6 +295,11 @@ enables not just dot files, but system hidden files as well.
 `SYMLINKS` enables the crawling of symlink directories. By default, symlink directories are ignored during the file
 crawl.
 
+> [!note] Windows Junctions
+> On Windows, junctions are treated the same as symlink directories. This includes volumes mounted on a folder, which
+> Windows identifies in the same way as junctions. So a drive mounted on a folder will not be crawled unless `SYMLINKS`
+> is used.
+
 #### `wcmatch.CASE, wcmatch.C` {: #case}
 
 `CASE` forces case sensitivity. `CASE` has higher priority than [`IGNORECASE`](#ignorecase).

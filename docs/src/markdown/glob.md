@@ -774,6 +774,11 @@ implicit leading `**` that [`MATCHBASE`](#matchbase) applies to act as an implic
 a symlink. `FOLLOW` will have an affect if enabled with [`GLOBSTARLONG`](#globstarlong) and [`MATCHBASE`](#matchbase)
 and will cause the implicit leading `**` that `MATCHBASE` applies to act as an implicit `***`.
 
+> [!note] Windows Junctions
+> On Windows, junctions are treated the same as symlink directories. This includes volumes mounted on a folder, which
+> Windows identifies in the same way as junctions. So `**` will not traverse a drive mounted on a folder unless
+> [`FOLLOW`](#follow) (or `***` with [`GLOBSTARLONG`](#globstarlong)) is used.
+
 > [!note] Differences from Bash
 > Wildcard Match applies the same symlink rule to every `**` in a pattern: it will not traverse a symlink directory
 > unless [`FOLLOW`](#follow) (or `***` with [`GLOBSTARLONG`](#globstarlong)) is used. Bash (as of 5.3) is not
