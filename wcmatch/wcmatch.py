@@ -288,6 +288,10 @@ class WcMatch(Generic[AnyStr]):
                 if self.is_aborted():
                     break
 
+            # `os.walk` knows not to follow symlinks, but it will follow junctions, so remove them ourselves.
+            if not self.follow_links and util.SUPPORT_JUNCTION:
+                dirs[:] = [name for name in dirs if not util.isjunction(os.path.join(base, name))]
+
             # Search files if they were found
             if files and not self.is_aborted():
                 # Only search files that are in the include rules

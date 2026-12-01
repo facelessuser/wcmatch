@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+-   **BREAK**: On Windows, treat junctions, which include volumes mounted on a folder, the same as symlinks. A `**` no
+    longer traverses them unless `FOLLOW`, or `***` with `GLOBSTARLONG`, is used, and `WcMatch` no longer crawls them
+    unless `SYMLINKS` is used.
 -   **FIX**: `fnmatch` allows inputs of `pathlib` objects, so fix typing to reflect that.
 -   **FIX**: Improve typing for filter functions.
 -   **FIX**: Improve `glob` performance with `GLOBSTAR`. A directory is no longer searched again for every way a

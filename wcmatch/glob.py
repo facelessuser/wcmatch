@@ -709,7 +709,8 @@ class Glob(Generic[AnyStr]):
                             hidden = self._is_hidden(name)
                             is_dir = f.is_dir()
                             if is_dir:
-                                is_link = f.is_symlink()
+                                # Junctions are treated the same as symlinks.
+                                is_link = f.is_symlink() or (util.SUPPORT_JUNCTION and util.is_junction_entry(f))
                             else:
                                 # We don't care if a file is a link
                                 is_link = False
