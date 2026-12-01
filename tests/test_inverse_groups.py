@@ -420,6 +420,8 @@ CASES = [
     ('!(!(@(!()|)))', ['a', 'ab'], []),
     ('!(!(!()|?()))', ['a', 'ab'], []),
     ('!(!(!()|)|!(!()|))', ['a', 'ab'], []),
+    # Patterns that match every text except the empty string leave only that for the group around them
+    ('!(!()|a)', [''], ['a', 'b', 'ab']),
     # Two inverse groups are their patterns, even when what follows them is not known
     ('+(!(!(a*)))', ['a', 'aa', 'abab'], ['b', 'ba']),
     ('*(b|!(!(a*)).)', ['b', 'ab.', 'bb'], ['b.b']),
