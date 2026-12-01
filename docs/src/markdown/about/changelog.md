@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 13.0
 
 -   **BREAK**: On Windows, treat junctions, which include volumes mounted on a folder, the same as symlinks. A `**` no
     longer traverses them unless `FOLLOW`, or `***` with `GLOBSTARLONG`, is used, and `WcMatch` no longer crawls them
