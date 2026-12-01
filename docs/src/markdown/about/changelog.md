@@ -49,9 +49,10 @@
     `CAPTURE`. The text may be divided differently between the capturing groups.
 -   **FIX**: Fix an `EXTGLOB`/`EXTMATCH` `!(...)` group in a `?(...)` or `*(...)` group which is a whole alternative of
     another group, e.g. `@(?(!(*.py))|x)` did not match `a.pyc`.
--   **FIX**: Fix an `EXTGLOB`/`EXTMATCH` `@(...)` or `+(...)` group that can match nothing, inside another group, letting
-    a literal dot after it match the leading dot of a file name without `CAPTURE`, e.g. `@(x|@(?(a)).b)` matched `.b`.
-    A few unusual patterns that Bash matches this way no longer match, e.g. `*(@(?(a)).).` no longer matches `...`.
+-   **FIX**: Fix an `EXTGLOB`/`EXTMATCH` `@(...)` or `+(...)` group that can match nothing, inside another group,
+    letting  a literal dot after it match the leading dot of a file name without `CAPTURE`, e.g. `@(x|@(?(a)).b)`
+    matched `.b`. A few unusual patterns that Bash matches this way no longer match, e.g. `*(@(?(a)).).` no longer
+    matches `...`.
 
 ## 12.0.4
 
