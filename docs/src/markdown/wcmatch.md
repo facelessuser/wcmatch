@@ -366,6 +366,11 @@ etc.
 > Requests for fixes in specific case alignment will be considered, but only after considering how practical the use
 > case is, how it may impact existing cases, and the complexity required to achieve it vs the value gained and
 > performance impact.
+>
+> Inverse groups also copy what follows them into themselves, so patterns with many chained or nested inverse groups,
+> such as `!(a*)!(a*)!(a*)`, become exponentially larger with every group. Translation is refused with an exception
+> once the regular expression for them passes a fixed size, `100000` characters. Patterns with a few inverse groups
+> are nowhere near this.
 
 > [!warning]
 > When using extended glob patterns, groups are translated from glob groups to regular expression groups: `+(...)` ->

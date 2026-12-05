@@ -98,6 +98,13 @@ based issues. Often, the more powerful and expressive the feature, the more susc
     expressions to get as close as we do. In most practical cases, usage should be fine, but overly complex patterns,
     paired with other badly performing patterns, such as "greedy" ones, can be slow.
 
+    Translating `!(...)` copies the text that follows an inverse group into the group, so the regular expression for
+    patterns with many chained or nested inverse groups, such as `!(a*)!(a*)!(a*)`, grows exponentially with the number
+    of groups. Before 13.1, a pattern under 100 bytes could use gigabytes of memory while it was being translated, no
+    matter how small the input limits were. Translation is now refused with an exception, before the text is built,
+    once the regular expression for inverse groups passes `100000` characters. Applications that accept patterns from
+    untrusted sources should still be prepared to handle that exception, as with the multi-pattern limit.
+
 -   The `GLOBSTAR` flag allows `**` to match any number of directories. When a pattern has several `**` with text
     between them, such as `**/src/**/test/**/*.py`, and a long path does not match it, the regular expression engine
     may try every way of splitting the path between the `**` before it gives up. Each `**` can multiply the work by

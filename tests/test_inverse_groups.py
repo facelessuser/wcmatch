@@ -1161,3 +1161,96 @@ def test_inverse_in_group_glob(tmp_path, as_bytes, pattern, files, expected):
         expected = [e.encode() for e in expected]
 
     assert sorted(glob.glob(pattern, root_dir=root_dir, flags=glob.EXTGLOB)) == expected
+
+
+def nested_inverse(depth):
+    """Build inverse groups that each hold two more, which grows faster than chained ones."""
+
+    pattern = 'x'
+    for _ in range(depth):
+        pattern = f'!(a*{pattern}{pattern})'
+    return pattern
+
+
+SIZE_LIMIT_PATTERNS = [
+    # Chained, the text that follows each group is copied into it
+    '!(a*)' * 30,
+    '!(a|b*)' * 30,
+    # Chained inside groups, where the text that follows the enclosing group is copied in later
+    '?(!(a*))' * 30,
+    '*(!(a*))' * 30,
+    '+(!(a*))' * 30,
+    'x'.join(['@(!(a*)|b)'] * 30),
+    # Inside the patterns of other inverse groups
+    nested_inverse(6),
+    nested_inverse(10),
+]
+
+
+@pytest.mark.parametrize('flags', [0, fnmatch.CAPTURE])
+@pytest.mark.parametrize('pattern', SIZE_LIMIT_PATTERNS)
+def test_inverse_size_limit(pattern, flags):
+    """Inverse groups that would grow without bound are refused before they are built."""
+
+    with pytest.raises(_wcparse.PatternLimitException, match='Inverse groups are too complex'):
+        fnmatch.translate(pattern, flags=fnmatch.EXTMATCH | flags)
+
+
+@pytest.mark.parametrize('pattern', SIZE_LIMIT_PATTERNS)
+def test_inverse_size_limit_api(pattern):
+    """The limit applies wherever a pattern is translated, and to bytes."""
+
+    flags = fnmatch.EXTMATCH
+    with pytest.raises(_wcparse.PatternLimitException):
+        fnmatch.fnmatch('x', pattern, flags=flags)
+    with pytest.raises(_wcparse.PatternLimitException):
+        fnmatch.compile(pattern.encode(), flags=flags)
+    with pytest.raises(_wcparse.PatternLimitException):
+        glob.globmatch('x/y', pattern, flags=glob.EXTGLOB)
+    with pytest.raises(_wcparse.PatternLimitException):
+        list(glob.iglob(pattern, flags=glob.EXTGLOB))
+
+
+def test_inverse_size_limit_not_cached():
+    """A pattern that is refused is refused every time."""
+
+    pattern = '!(a*)' * 30
+    for _ in range(2):
+        with pytest.raises(_wcparse.PatternLimitException):
+            fnmatch.fnmatch('x', pattern, flags=fnmatch.EXTMATCH)
+
+
+def test_inverse_size_limit_threshold(monkeypatch):
+    """Patterns are only refused once what they are built from passes the limit."""
+
+    monkeypatch.setattr(_wcparse, 'MAX_INVERSE_SIZE', 1000)
+    assert fnmatch.fnmatch('b', '!(a*)' * 2, flags=fnmatch.EXTMATCH)
+    with pytest.raises(_wcparse.PatternLimitException):
+        fnmatch.translate('!(a*)' * 5, flags=fnmatch.EXTMATCH)
+
+
+@pytest.mark.parametrize(
+    ('pattern', 'flags', 'matches', 'excludes'),
+    [
+        ('!(a*)!(b*)!(c*)!(d*).py', 0, ['a.py', 'x.py', 'xb.py'], ['x.txt']),
+        ('!(a*)!(b*)x', 0, ['x', 'bx', 'cx'], ['ay']),
+        ('src/!(a*)/!(b*)/!(c*)/*.py', glob.GLOBSTAR, ['src/x/y/z/f.py'], ['src/a/y/z/f.py', 'src/x/b/z/f.py']),
+        ('?(!(a*))?(!(b*))x', 0, ['x', 'bx', 'cx'], ['ay']),
+        (nested_inverse(3), 0, ['b'], []),
+    ]
+)
+def test_inverse_size_limit_practical_patterns(pattern, flags, matches, excludes):
+    """Patterns anyone would write are far from the limit."""
+
+    for name in matches:
+        assert glob.globmatch(name, pattern, flags=glob.EXTGLOB | glob.FORCEUNIX | flags), (pattern, name)
+    for name in excludes:
+        assert not glob.globmatch(name, pattern, flags=glob.EXTGLOB | glob.FORCEUNIX | flags), (pattern, name)
+
+
+def test_inverse_size_limit_path_segments():
+    """What follows an inverse group stops at the end of its path segment, so many segments are not chained."""
+
+    pattern = '/'.join(['!(a*)b'] * 200)
+    assert glob.globmatch('/'.join(['xb'] * 200), pattern, flags=glob.EXTGLOB | glob.FORCEUNIX)
+    assert not glob.globmatch('/'.join(['xb'] * 199 + ['ab']), pattern, flags=glob.EXTGLOB | glob.FORCEUNIX)

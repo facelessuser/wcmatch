@@ -140,6 +140,11 @@ RE_TAIL = re.compile(r'\(\?#tail[0-9]+\)')
 # The most regular expression a table of lengths may hold, past this we stop tracking the lengths of a group
 MAX_LENGTH_TABLE = 4000
 
+# The most characters of regular expression an inverse group may be built from. The text that follows an inverse group
+# is copied into it, so chained or nested inverse groups, e.g. `!(a*)!(a*)!(a*)`, grow exponentially with the number of
+# groups. Translation stops past this limit, before the text is built, as it would otherwise run out of memory.
+MAX_INVERSE_SIZE = 100000
+
 SET_OPERATORS = frozenset(('&', '~', '|'))
 NEGATIVE_SYM = frozenset((b'!', '!'))
 MINUS_NEGATIVE_SYM = frozenset((b'-', '-'))
@@ -351,6 +356,15 @@ class DotException(Exception):
 
 class PatternLimitException(Exception):
     """Pattern limit exception."""
+
+
+def check_inverse_size(size: int) -> None:
+    """Raise an exception if text that is about to be built for an inverse group is too large."""
+
+    if size > MAX_INVERSE_SIZE:
+        raise PatternLimitException(
+            f"Inverse groups are too complex, translating them exceeded the limit of {MAX_INVERSE_SIZE:d} characters"
+        )
 
 
 class ExtPromote(str):
@@ -1207,6 +1221,8 @@ class WcParse(Generic[AnyStr]):
         def replace(m: re.Match[str]) -> str:
             return m.group(0) if m.group(0) == skip else rest
 
+        # Every token is replaced with a copy, so check what that would build before building it
+        check_inverse_size(len(item) + sum(1 for m in RE_TAIL.finditer(item) if m.group(0) != skip) * len(rest))
         return RE_TAIL.sub(replace, item)
 
     @staticmethod
@@ -2001,12 +2017,15 @@ class WcParse(Generic[AnyStr]):
                 # Groups after this one are copied into the lookahead, so they must know what follows them first
                 self._resolve_tails(content, tail, token or '')
                 content.append(tail)
+                check_inverse_size(sum(map(len, content)))
                 value = ''.join(content)
                 if self.capture:
                     value = value.replace('(?#)', '?:')
                 if index and holder.token and holder.token in current[index - 1]:
                     # Groups in the inverse group's own patterns are followed by the same thing
-                    current[index - 1] = type(current[index - 1])(current[index - 1].replace(holder.token, value))
+                    previous = current[index - 1]
+                    check_inverse_size(len(previous) + previous.count(holder.token) * len(value))
+                    current[index - 1] = type(previous)(previous.replace(holder.token, value))
                 if holder.shortcut:
                     # The patterns cannot match nothing, so the group matches nothing if the rest of the pattern
                     # matches. Matching nothing has the same restrictions as matching anything, like a leading dot.

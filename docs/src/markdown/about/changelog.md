@@ -1,5 +1,15 @@
 # Changelog
 
+## 13.1
+
+-   **FIX**: Fix a pattern with several chained or nested inverse groups, e.g. `!(a*)!(a*)!(a*)`, using unbounded memory
+    while it was translated, with `EXTMATCH`/`EXTGLOB`. The text that follows an inverse group is copied into it, so
+    the regular expression doubled or tripled in size with every group, and a pattern under 100 bytes could use
+    gigabytes of memory, which limiting the size of a pattern did not prevent. Translation now stops, before the text
+    is built, with a `PatternLimitException` once what an inverse group is built from passes `100000` characters.
+    Patterns with a handful of inverse groups, even in loops or in other inverse groups, are not affected. The security
+    considerations now describe this. Issue found by (@CyberVexryn).
+
 ## 13.0
 
 -   **BREAK**: On Windows, treat junctions, which include volumes mounted on a folder, the same as symlinks. A `**` no
