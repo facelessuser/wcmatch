@@ -2032,8 +2032,12 @@ class WcParse(Generic[AnyStr]):
                     base = self.path_star if self.pathname else _STAR
                     opening = current[index - 1]
                     size = len('((?#)') if opening.startswith('((?#)') else len('(?:')
+                    # When nothing encloses the group, what follows it is matched right after this empty match anyway,
+                    # so checking for it first only copies the text again. Inside a group, what follows the group is
+                    # not what follows this match, so the check is needed.
+                    check = '(?=' + value + ')' if token is not None else ''
                     current[index - 1] = type(opening)(
-                        opening[:size] + str(holder)[:-len(base)] + '(?=' + value + ')|' + opening[size:]
+                        opening[:size] + str(holder)[:-len(base)] + check + '|' + opening[size:]
                     )
                 current[index] = value + _EXCLA_GROUP_CLOSE.format(str(holder))
                 self.inv_ext -= 1

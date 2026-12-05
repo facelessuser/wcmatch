@@ -7,8 +7,10 @@
     the regular expression doubled or tripled in size with every group, and a pattern under 100 bytes could use
     gigabytes of memory, which limiting the size of a pattern did not prevent. Translation now stops, before the text
     is built, with a `PatternLimitException` once what an inverse group is built from passes `100000` characters.
-    Patterns with a handful of inverse groups, even in loops or in other inverse groups, are not affected. The security
-    considerations now describe this. Issue found by (@CyberVexryn).
+    Patterns with a handful of inverse groups, even in loops or in other inverse groups, are not affected. Chained
+    inverse groups that are not inside another group also no longer copy what follows them a third time, so the
+    regular expression only doubles in size with every group. The security considerations now describe this. Issue
+    found by (@CyberVexryn).
 
 ## 13.0
 

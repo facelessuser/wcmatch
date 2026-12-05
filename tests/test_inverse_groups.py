@@ -1220,13 +1220,32 @@ def test_inverse_size_limit_not_cached():
             fnmatch.fnmatch('x', pattern, flags=fnmatch.EXTMATCH)
 
 
+def test_inverse_chain_growth():
+    """Chained inverse groups at the root only copy what follows them twice, so each group about doubles the size."""
+
+    sizes = [len(fnmatch.translate('!(a*)' * n, flags=fnmatch.EXTMATCH)[0][0]) for n in (6, 7, 8, 9, 10)]
+    for smaller, larger in itertools.pairwise(sizes):
+        assert larger < smaller * 2.5, sizes
+
+
+def test_inverse_in_group_keeps_lookahead():
+    """Inside a loop, what follows an inverse group is not what follows an empty match, so it is still checked."""
+
+    flags = fnmatch.EXTMATCH | fnmatch.FORCEUNIX
+    pattern = '+([ab]!(a*|x?|a[ab]))'
+    # Each iteration is judged as though it were the last one, as described in the reference model above
+    assert not fnmatch.fnmatch('aa', pattern, flags=flags)
+    assert fnmatch.fnmatch('ab', pattern, flags=flags)
+    assert fnmatch.fnmatch('ax', pattern, flags=flags)
+
+
 def test_inverse_size_limit_threshold(monkeypatch):
     """Patterns are only refused once what they are built from passes the limit."""
 
     monkeypatch.setattr(_wcparse, 'MAX_INVERSE_SIZE', 1000)
     assert fnmatch.fnmatch('b', '!(a*)' * 2, flags=fnmatch.EXTMATCH)
     with pytest.raises(_wcparse.PatternLimitException):
-        fnmatch.translate('!(a*)' * 5, flags=fnmatch.EXTMATCH)
+        fnmatch.translate('!(a*)' * 8, flags=fnmatch.EXTMATCH)
 
 
 @pytest.mark.parametrize(
