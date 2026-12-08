@@ -979,6 +979,12 @@ The [`translate()`](#translate) function will return the regular expression with
 group, when [`EXTGLOB`/`EXTMATCH`](#extglob) and `CAPTURE`. This has the side effect of disabling some regex
 optimizations related to extended glob patterns, but this is to ensure that the input groups match the output groups.
 
+> [!warning] Under consideration for removal
+> `CAPTURE` purposely does not implement some performance optimizations, as they would change what is captured, so some
+> patterns can take much longer to match with it than without it. Read more about this in
+> [Security Considerations](./index.md#security-considerations). We are considering dropping `CAPTURE` in a future
+> release.
+
 #### `glob.BRACE, glob.B` {: #brace}
 
 `BRACE` enables Bash style brace expansion: `a{b,{c,d}}` --> `ab ac ad`. Brace expansion is applied before anything

@@ -2,6 +2,12 @@
 
 ## 13.0.1
 
+-   **FIX**: Fix a pattern with several `*` and extended groups between them, e.g. `*@(a|b)*@(a|b)*c` or
+    `*+(a)*+(a)*c`, taking a long time to reject a long name, with `EXTMATCH`/`EXTGLOB`. The time grew with the cube of
+    the length of the name, or much worse. When every pattern of an `@(...)` group matches the same number of
+    characters, the group no longer prevents the optimization that avoids this. Except with `CAPTURE`, neither does
+    such a `+(...)` group, or a `*(...)` or `?(...)` group, that is right next to a `*`. Other groups still do, as
+    described in the security considerations. Issue found by (@flying-adventure).
 -   **FIX**: Fix a pattern with several chained or nested inverse groups, e.g. `!(a*)!(a*)!(a*)`, using unbounded memory
     while it was translated, with `EXTMATCH`/`EXTGLOB`. The text that follows an inverse group is copied into it, so
     the regular expression doubled or tripled in size with every group, and a pattern under 100 bytes could use

@@ -416,10 +416,18 @@ class ExtGroup(str):
     non_empty = False
     # The group can match nothing, such as `?(...)` and `*(...)`
     optional = False
+    # The group always matches this many characters. This is only set for `@` groups.
+    width: int | None = None
+    # What the group can be replaced with when a `*` follows it
+    reduced: ExtGroup | None = None
 
 
-class Sized(str):
-    """A piece of pattern that matches exactly one character."""
+class Single(str):
+    """A piece of pattern in an extended group that matches exactly one character."""
+
+
+class Sized(Single):
+    """A piece of pattern that matches exactly one character, with its lengths."""
 
     lens: Lengths
 
@@ -1267,6 +1275,24 @@ class WcParse(Generic[AnyStr]):
         return False
 
     @staticmethod
+    def _fixed_width(extended: list[str]) -> int | None:
+        """Get the number of characters that every pattern of a group matches, if they all match the same number."""
+
+        widths = set()
+        width = 0
+        for item in [*extended, '|']:
+            if item == '|':
+                widths.add(width)
+                width = 0
+            elif isinstance(item, Single):
+                width += 1
+            elif isinstance(item, ExtGroup) and item.width is not None:
+                width += item.width
+            else:
+                return None
+        return widths.pop() if len(widths) == 1 else None
+
+    @staticmethod
     def _group_lengths(extended: list[str]) -> Lengths | None:
         """
         Get the lengths of text that the patterns of a group can match, with a regular expression for each length.
@@ -1975,10 +2001,45 @@ class WcParse(Generic[AnyStr]):
             self.set_start_dir()
         else:
             if not self.in_list:
+                self._reduce_before_star(current)
                 if self.emitted_star == -1:
                     self.emitted_star = len(current)
                 value = AtomicStar(value)
             current.append(value)
+
+    def _drop_next_to_star(self, current: list[str], group: ExtGroup, has_dot: bool) -> ExtGroup:
+        """
+        Drop a group that can match nothing if it is next to a `*`, which can match whatever the group would.
+
+        An empty group is left in its place, so what follows is still handled as being after a group.
+        """
+
+        # Dropping a group changes what is captured
+        if self.capture:
+            return group
+
+        empty = ExtGroup('')
+        empty.width = 0
+        empty.optional = True
+        if current and isinstance(current[-1], AtomicStar):
+            return empty
+        # A `*` after the group cannot match a leading dot, so a group that can is kept, unless an earlier `*`
+        # in the name means that the group cannot be at the start of it
+        if self.dot or not has_dot or self.emitted_star != -1:
+            group.reduced = empty
+        return group
+
+    def _reduce_before_star(self, current: list[str]) -> None:
+        """Replace a group that is right before a `*` with what is enough there, as the `*` can match the rest."""
+
+        index = len(current) - 1
+        # What keeps the star off a leading dot may be between them
+        if index >= 0 and current[index] in (_GROUP_NO_DOT, self.seq_path_group_dot):
+            index -= 1
+        if index >= 0:
+            group = current[index]
+            if isinstance(group, ExtGroup) and group.reduced is not None:
+                current[index] = group.reduced
 
     def clean_up_inverse(self, current: list[str], token: str | None = None) -> None:
         """
@@ -2044,9 +2105,13 @@ class WcParse(Generic[AnyStr]):
             index -= 1
 
     def _sized(self, value: str) -> str:
-        """Track that a piece matches a single character, which is only needed in the patterns of an inverse group."""
+        """
+        Track that a piece in an extended group matches a single character.
 
-        return Sized(value) if self.in_inv else value
+        The lengths are only needed in the patterns of an inverse group.
+        """
+
+        return Sized(value) if self.in_inv else Single(value)
 
     def parse_extend(
         self,
@@ -2272,7 +2337,7 @@ class WcParse(Generic[AnyStr]):
                     lens = self._group_lengths(extended)
                     group.lens = None if lens is None else union_lengths(lens, Lengths({0: ''}))
                 group.optional = True
-                current.append(group)
+                current.append(self._drop_next_to_star(current, group, has_dot))
             elif list_type == '*':
                 self._finish_group(extended, gtoken)
                 prefix = self._group_start(temp_in_list, has_dot)
@@ -2282,7 +2347,7 @@ class WcParse(Generic[AnyStr]):
                 else:
                     group = ExtGroup((_STAR_CAPTURE_GROUP if self.capture else _STAR_GROUP).format(''.join(extended)))
                 group.optional = True
-                current.append(group)
+                current.append(self._drop_next_to_star(current, group, has_dot))
             elif list_type == '+':
                 self._finish_group(extended, gtoken)
                 prefix = self._group_start(temp_in_list, has_dot)
@@ -2290,11 +2355,22 @@ class WcParse(Generic[AnyStr]):
                 group = ExtGroup(template.format(prefix, ''.join(extended)))
                 if self.in_inv:
                     group.non_empty = not self._maybe_empty(extended)
+                # If every repeat has the same length, a `*` next to the group can match all but one of them.
+                # This changes what is captured, so it is not done when capturing.
+                width = self._fixed_width(extended)
+                if width is not None and not self.capture:
+                    once = ExtGroup(_GROUP.format(prefix, ''.join(extended)))
+                    once.width = width
+                    if current and isinstance(current[-1], AtomicStar):
+                        group = once
+                    else:
+                        group.reduced = once
                 current.append(group)
             elif list_type == '@':
                 self._finish_group(extended, gtoken)
                 prefix = no_dot or self._group_start(temp_in_list, has_dot)
                 group = ExtGroup((_CAPTURE_GROUP if self.capture else _GROUP).format(prefix, ''.join(extended)))
+                group.width = self._fixed_width(extended)
                 if self.in_inv:
                     group.lens = self._group_lengths(extended)
                     group.non_empty = not self._maybe_empty(extended)
@@ -2450,8 +2526,10 @@ class WcParse(Generic[AnyStr]):
         Only then is the first match of the segment guaranteed to be as good as any other,
         as the next star can absorb any difference.
 
-        Extended glob patterns are variable by nature, so if the segments contains
-        extended glob groups, the star is left as is.
+        Extended glob groups are variable by nature, so if the segment contains one, the star
+        is left as is, unless it is an `@` group that always matches the same number of characters,
+        such as `@(a|b)`. Next to a star, a `+` group is turned into one when its patterns allow,
+        and `*` and `?` groups are dropped.
 
         A number range can match text of different lengths, but it is allowed as it
         tries the shortest number first (see `range_to_regex`).
@@ -2469,8 +2547,8 @@ class WcParse(Generic[AnyStr]):
             if start == -1:
                 if isinstance(part, AtomicStar):
                     start = r
-            # Reject a segment if it contains extended glob groups
-            elif isinstance(part, ExtGroup):
+            # Reject a segment if it contains an extended glob group of variable length
+            elif isinstance(part, ExtGroup) and part.width is None:
                 parts[start] = str(parts[start])
                 start = -1
             # Found next star; complete atomic group and start next atomic star

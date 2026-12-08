@@ -94,6 +94,15 @@ based issues. Often, the more powerful and expressive the feature, the more susc
     perform on our end. If running in an environment where the risk of sub-optimal performance is not tolerable, this
     behavior is optional and does not need to be enabled.
 
+    **Extended groups add risks that plain wildcards do not.** We avoid most of the backtracking that several `*` in a
+    name can cause, but we often cannot once extended groups are involved. A `*` loses that protection if there is an
+    extended group between it and the next `*`. The exceptions are an `@(...)` group in which every pattern matches the
+    same number of characters, such as `@(a|b)`, and, without `CAPTURE`, such a `+(...)` group, or a `*(...)` or
+    `?(...)` group, that is right next to a `*`. Short patterns that look harmless, such as `*+(a|aa)*+(a|aa)*c` or
+    `*!(x)*!(x)*c`, can take many seconds to reject a name of a couple hundred characters, which is an ordinary length
+    for a file name. Limiting the length of names reduces the risk, but may not remove it. If patterns or names come
+    from untrusted sources, and slow matching cannot be tolerated, do not enable `EXTGLOB`/`EXTMATCH`.
+
     Additionally, `!(...)` is a pattern that _mostly_ follows Bash, and it requires complex processing and regular
     expressions to get as close as we do. In most practical cases, usage should be fine, but overly complex patterns,
     paired with other badly performing patterns, such as "greedy" ones, can be slow.
