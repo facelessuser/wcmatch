@@ -1,6 +1,6 @@
 # Changelog
 
-## 13.1
+## 13.0.1
 
 -   **FIX**: Fix a pattern with several chained or nested inverse groups, e.g. `!(a*)!(a*)!(a*)`, using unbounded memory
     while it was translated, with `EXTMATCH`/`EXTGLOB`. The text that follows an inverse group is copied into it, so
