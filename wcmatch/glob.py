@@ -100,13 +100,13 @@ FLAG_MASK = (
 )
 
 _RE_PATHLIB_DOT_NORM = (
-    re.compile(r'(?:((?<=^)|(?<=/))\.(?:/|$))+'),
-    re.compile(br'(?:((?<=^)|(?<=/))\.(?:/|$))+')
+    re.compile(r'(?:((?<=^)|(?<=/))\.(?:/|\Z))+'),
+    re.compile(br'(?:((?<=^)|(?<=/))\.(?:/|\Z))+')
 )  # type: tuple[Pattern[str], Pattern[bytes]]
 
 _RE_WIN_PATHLIB_DOT_NORM = (
-    re.compile(r'(?:((?<=^)|(?<=[\\/]))\.(?:[\\/]|$))+'),
-    re.compile(br'(?:((?<=^)|(?<=[\\/]))\.(?:[\\/]|$))+')
+    re.compile(r'(?:((?<=^)|(?<=[\\/]))\.(?:[\\/]|\Z))+'),
+    re.compile(br'(?:((?<=^)|(?<=[\\/]))\.(?:[\\/]|\Z))+')
 )  # type: tuple[Pattern[str], Pattern[bytes]]
 
 
@@ -657,7 +657,7 @@ class Glob(Generic[AnyStr]):
             matcher = functools.partial(self._match_literal, b=target)  # type: Callable[..., Any]
         else:
             # File match pattern
-            matcher = target.match
+            matcher = target.fullmatch
         return matcher
 
     def _lexists(self, path: AnyStr) -> bool:

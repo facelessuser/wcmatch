@@ -102,12 +102,12 @@ RE_WIN_DRIVE_MAGIC = (
     re.compile(br'([{}|]|(?<!\\)(?:(?:[\\]{2})*)\\(?!\\))')
 )
 RE_NO_DIR = (
-    re.compile(r'^(?:.*?(?:/\.{1,2}/*|/)|\.{1,2}/*)$'),
-    re.compile(br'^(?:.*?(?:/\.{1,2}/*|/)|\.{1,2}/*)$')
+    re.compile(r'^(?:.*?(?:/\.{1,2}/*|/)|\.{1,2}/*)\Z'),
+    re.compile(br'^(?:.*?(?:/\.{1,2}/*|/)|\.{1,2}/*)\Z')
 )
 RE_WIN_NO_DIR = (
-    re.compile(r'^(?:.*?(?:[\\/]\.{1,2}[\\/]*|[\\/])|\.{1,2}[\\/]*)$'),
-    re.compile(br'^(?:.*?(?:[\\/]\.{1,2}[\\/]*|[\\/])|\.{1,2}[\\/]*)$')
+    re.compile(r'^(?:.*?(?:[\\/]\.{1,2}[\\/]*|[\\/])|\.{1,2}[\\/]*)\Z'),
+    re.compile(br'^(?:.*?(?:[\\/]\.{1,2}[\\/]*|[\\/])|\.{1,2}[\\/]*)\Z')
 )
 RE_TILDE = (
     re.compile(r'~[^/]*(?=/|$)'),
@@ -223,16 +223,16 @@ _STAR = r'.*?'
 # For paths, allow trailing /
 _PATH_TRAIL = r'{}*?'
 # Disallow . and .. (usually applied right after path separator when needed)
-_NO_DIR = r'(?!(?:(?<=[{sep}])|(?<=^))(?:\.{{1,2}})(?:$|[{sep}]))'
+_NO_DIR = r'(?!(?:(?<=[{sep}])|(?<=^))(?:\.{{1,2}})(?:\Z|[{sep}]))'
 # Disallow . and .. when it is known we are at the start of a name
-_NO_DIR_START = r'(?!\.{{1,2}}(?:$|[{sep}]))'
+_NO_DIR_START = r'(?!\.{{1,2}}(?:\Z|[{sep}]))'
 # Star for `PATHNAME`
 _PATH_STAR = r'[^{sep}]*?'
 # There must be a next character and it cannot be a dot
 _NEED_NO_DOT = r'(?=[^.])'
 _NEED_NO_DOT_PATH = r'(?=[^{sep}.])'
-_NEED_NO_DOT_OR_EMPTY = r'(?=[^.]|(?<=^)$)'
-_NEED_NO_DOT_OR_EMPTY_PATH = r'(?=[^{sep}.]|(?<=^)$)'
+_NEED_NO_DOT_OR_EMPTY = r'(?=[^.]|(?<=^)\Z)'
+_NEED_NO_DOT_OR_EMPTY_PATH = r'(?=[^{sep}.]|(?<=^)\Z)'
 # Extended pattern start that will not capture dots or path separators.
 _EXT_PATH_NO_DOT_STAR = r'(?:(?!(?:(?<=[{sep}])|(?<=^))\.)[^{sep}]*?|)'
 # Star when at start of filename during `DOTMATCH`
@@ -244,7 +244,7 @@ _PATH_STAR_DOTMATCH_START = _NO_DIR_START + _PATH_STAR
 # Needs a character that is not a dot, which also disallows . and ..
 _PATH_STAR_NO_DOTMATCH = _NEED_NO_DOT_PATH + _PATH_STAR
 # `GLOBSTAR` during `DOTMATCH`. Avoid directory match /./ or /../
-_PATH_GSTAR_DOTMATCH = r'(?:(?!(?:[{sep}]|^)(?:\.{{1,2}})(?:$|[{sep}])){mark}.)*?'
+_PATH_GSTAR_DOTMATCH = r'(?:(?!(?:[{sep}]|^)(?:\.{{1,2}})(?:\Z|[{sep}])){mark}.)*?'
 # `GLOBSTAR` with `DOTMATCH` disabled. Don't allow a dot to follow /
 _PATH_GSTAR_NO_DOTMATCH = r'(?:(?!(?:[{sep}]|^)\.){mark}.)*?'
 # Next char cannot be a dot
@@ -262,19 +262,19 @@ _PATH_NO_SLASH = r'(?![{sep}])'
 # One or more
 _ONE_OR_MORE = r'+'
 # End of pattern
-_EOP = r'$'
-_PATH_EOP = r'(?:$|[{sep}])'
+_EOP = r'\Z'
+_PATH_EOP = r'(?:\Z|[{sep}])'
 # Divider between `globstar`. Can match start or end of pattern
 # in addition to slashes.
-_GLOBSTAR_DIV = r'(?:^|$|[{sep}]+)'
+_GLOBSTAR_DIV = r'(?:^|\Z|[{sep}]+)'
 # A non-terminal globstar must stop at a directory boundary.
 _GLOBSTAR_DIV_DIR = r'(?:^|[{sep}]+)'
 # Lookahead to see there is one character.
 _NEED_CHAR_PATH = r'(?=[^{sep}])'
 _NEED_CHAR = r'(?=.)'
 # The same, unless the path is empty
-_NEED_CHAR_OR_EMPTY_PATH = r'(?=[^{sep}]|(?<=^)$)'
-_NEED_CHAR_OR_EMPTY = r'(?=.|(?<=^)$)'
+_NEED_CHAR_OR_EMPTY_PATH = r'(?=[^{sep}]|(?<=^)\Z)'
+_NEED_CHAR_OR_EMPTY = r'(?=.|(?<=^)\Z)'
 _NEED_SEP = r'(?=[{sep}])'
 _NEED_DIR = r'(?<=[{sep}])'
 # Group that matches one or none
@@ -306,12 +306,12 @@ _NO_ROOT = r'(?!/)'
 _NO_WIN_ROOT = r'(?!(?:[\\/]|[a-zA-Z]:))'
 # Restrict directories
 _NO_NIX_DIR = (
-    r'^(?:.*?(?:/\.{1,2}/*|/)|\.{1,2}/*)$',
-    rb'^(?:.*?(?:/\.{1,2}/*|/)|\.{1,2}/*)$'
+    r'^(?:.*?(?:/\.{1,2}/*|/)|\.{1,2}/*)\Z',
+    rb'^(?:.*?(?:/\.{1,2}/*|/)|\.{1,2}/*)\Z'
 )
 _NO_WIN_DIR = (
-    r'^(?:.*?(?:[\\/]\.{1,2}[\\/]*|[\\/])|\.{1,2}[\\/]*)$',
-    rb'^(?:.*?(?:[\\/]\.{1,2}[\\/]*|[\\/])|\.{1,2}[\\/]*)$'
+    r'^(?:.*?(?:[\\/]\.{1,2}[\\/]*|[\\/])|\.{1,2}[\\/]*)\Z',
+    rb'^(?:.*?(?:[\\/]\.{1,2}[\\/]*|[\\/])|\.{1,2}[\\/]*)\Z'
 )
 
 # Mapping describing if an extended group can be appended to the parent group,
@@ -1965,7 +1965,7 @@ class WcParse(Generic[AnyStr]):
             current.append(value)
 
     def clean_up_inverse(self, current: list[str], token: str | None = None) -> None:
-        """
+        r"""
         Clean up current.
 
         Python doesn't have variable lookbehinds, so we have to do negative lookaheads.
@@ -1976,7 +1976,7 @@ class WcParse(Generic[AnyStr]):
         We have to update the list before | for groups in groups: *(!(...)|stuff). Before we close a parent
         `extmatch`: `*(!(...))`. And of course on path separators (when path mode is on): `!(...)/stuff`.
         Lastly we make sure all is accounted for when finishing the pattern at the end.  If there is nothing
-        to store, we store `$`: `(?:(?!(?:this|that)$))[^/]*?)`.
+        to store, we store `\Z`: `(?:(?!(?:this|that)\Z))[^/]*?)`.
 
         When the inverse group is inside another group, what comes after the enclosing group is not known yet.
         A token is stored in its place, and replaced once it is. Groups inside the inverse group's own patterns
