@@ -78,7 +78,7 @@ class PurePath(pathlib.PurePath):
 
     __slots__ = ()
 
-    def __new__(cls, *args: str) -> 'PurePath':
+    def __new__(cls, *args: str | os.PathLike[str]) -> 'PurePath':
         """New."""
 
         if cls is PurePath:
@@ -178,7 +178,7 @@ class Path(pathlib.Path):
 
     __slots__ = ()
 
-    def __new__(cls, *args: str, **kwargs: Any) -> 'Path':
+    def __new__(cls, *args: str | os.PathLike[str], **kwargs: Any) -> 'Path':
         """New."""
 
         win_host = os.name == 'nt'
