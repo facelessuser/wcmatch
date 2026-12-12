@@ -22,7 +22,9 @@
     did not return it, and with `EXTGLOB`/`EXTMATCH`, `!(*.py)` did not match `test.py\n`. Also, `glob` no longer
     matches a wildcard path component against a name that only matches without its trailing newline, e.g. `*.py`
     returned `test.py\n`. Internally, the generated patterns now use `\Z` instead of `$` to check for the end of a path
-    component, so the output of `translate` changes accordingly.
+    component and the end of the pattern, so the output of `translate` changes accordingly, and no longer matches a
+    name without its trailing newline when used with `re.match`.
+-   **FIX**: Fix `NODIR` not excluding a directory if its path contains a newline.
 
 ## 13.0
 

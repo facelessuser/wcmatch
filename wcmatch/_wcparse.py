@@ -102,12 +102,12 @@ RE_WIN_DRIVE_MAGIC = (
     re.compile(br'([{}|]|(?<!\\)(?:(?:[\\]{2})*)\\(?!\\))')
 )
 RE_NO_DIR = (
-    re.compile(r'^(?:.*?(?:/\.{1,2}/*|/)|\.{1,2}/*)\Z'),
-    re.compile(br'^(?:.*?(?:/\.{1,2}/*|/)|\.{1,2}/*)\Z')
+    re.compile(r'^(?s:.*?(?:/\.{1,2}/*|/)|\.{1,2}/*)\Z'),
+    re.compile(br'^(?s:.*?(?:/\.{1,2}/*|/)|\.{1,2}/*)\Z')
 )
 RE_WIN_NO_DIR = (
-    re.compile(r'^(?:.*?(?:[\\/]\.{1,2}[\\/]*|[\\/])|\.{1,2}[\\/]*)\Z'),
-    re.compile(br'^(?:.*?(?:[\\/]\.{1,2}[\\/]*|[\\/])|\.{1,2}[\\/]*)\Z')
+    re.compile(r'^(?s:.*?(?:[\\/]\.{1,2}[\\/]*|[\\/])|\.{1,2}[\\/]*)\Z'),
+    re.compile(br'^(?s:.*?(?:[\\/]\.{1,2}[\\/]*|[\\/])|\.{1,2}[\\/]*)\Z')
 )
 RE_TILDE = (
     re.compile(r'~[^/]*(?=/|$)'),
@@ -311,12 +311,12 @@ _NO_ROOT = r'(?!/)'
 _NO_WIN_ROOT = r'(?!(?:[\\/]|[a-zA-Z]:))'
 # Restrict directories
 _NO_NIX_DIR = (
-    r'^(?:.*?(?:/\.{1,2}/*|/)|\.{1,2}/*)\Z',
-    rb'^(?:.*?(?:/\.{1,2}/*|/)|\.{1,2}/*)\Z'
+    r'^(?s:.*?(?:/\.{1,2}/*|/)|\.{1,2}/*)\Z',
+    rb'^(?s:.*?(?:/\.{1,2}/*|/)|\.{1,2}/*)\Z'
 )
 _NO_WIN_DIR = (
-    r'^(?:.*?(?:[\\/]\.{1,2}[\\/]*|[\\/])|\.{1,2}[\\/]*)\Z',
-    rb'^(?:.*?(?:[\\/]\.{1,2}[\\/]*|[\\/])|\.{1,2}[\\/]*)\Z'
+    r'^(?s:.*?(?:[\\/]\.{1,2}[\\/]*|[\\/])|\.{1,2}[\\/]*)\Z',
+    rb'^(?s:.*?(?:[\\/]\.{1,2}[\\/]*|[\\/])|\.{1,2}[\\/]*)\Z'
 )
 
 # Mapping describing if an extended group can be appended to the parent group,
@@ -2742,7 +2742,7 @@ class WcParse(Generic[AnyStr]):
                     result[index] = plain
 
         case_flag = 'i' if not self.case_sensitive else ''
-        pattern = Rf'^(?s{case_flag}:{"".join(result)})$'
+        pattern = Rf'^(?s{case_flag}:{"".join(result)})\Z'
 
         if self.capture:
             # Strip out unnecessary regex comments

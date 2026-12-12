@@ -1837,6 +1837,35 @@ class TestGlobMatchSpecial(unittest.TestCase):
         self.assertFalse(glob.globmatch('d/test.py', 'd/!(*.py)', flags=flags))
         self.assertFalse(glob.globmatch('d/test.py\n', 'd/*.py', flags=flags))
 
+    def test_nodir_newline(self):
+        """Test that `NODIR` recognizes a directory if its path contains a newline."""
+
+        for flag in (glob.FORCEUNIX, glob.FORCEWIN):
+            flags = glob.GLOBSTAR | glob.DOTMATCH | glob.NODIR | flag
+            for name, expected in (
+                ('a\n', True),
+                ('a\nb', True),
+                ('a\nb/c', True),
+                ('a\n/', False),
+                ('a\nb/', False),
+                ('a\nb/c/', False),
+                ('a\nb/.', False),
+                ('a\nb/..', False),
+                ('a\nb/.\n', True)
+            ):
+                with self.subTest(name=name, flag=flag):
+                    self.assertEqual(glob.globmatch(name, '**', flags=flags), expected)
+                    self.assertEqual(glob.globmatch(name.encode(), b'**', flags=flags), expected)
+
+    def test_translate_trailing_newline(self):
+        """Test that translated patterns do not ignore a trailing newline when used with `match`."""
+
+        for pattern in ('*.py', 'test.py', '**/*.py', '!(a)y'):
+            with self.subTest(pattern=pattern):
+                regex = re.compile(glob.translate(pattern, flags=self.flags | glob.FORCEUNIX | glob.EXTGLOB)[0][0])
+                self.assertIsNotNone(regex.match('test.py'))
+                self.assertIsNone(regex.match('test.py\n'))
+
     def test_empty_pattern_lists(self):
         """Test empty pattern lists."""
 
@@ -1989,7 +2018,7 @@ class TestGlobMatchSpecial(unittest.TestCase):
         value = (
             [
                 '^(?s:(?:(?!(?:[/]|^)\\.).)*?(?:^|[/]+)' +
-                '(?![/.])[\x00-\x7f][/]+stuff[/]+(?=[^/.])[^/]*?[/]*?)$'
+                '(?![/.])[\x00-\x7f][/]+stuff[/]+(?=[^/.])[^/]*?[/]*?)\\Z'
             ],
             []
         )
@@ -2006,7 +2035,7 @@ class TestGlobMatchSpecial(unittest.TestCase):
         flags |= glob.FORCEUNIX
 
         value = (
-            ['^(?s:(?>(?=[^/.]|(?<=^)\\Z)[^/]*?test)[^/]*?[/]*?)$'],
+            ['^(?s:(?>(?=[^/.]|(?<=^)\\Z)[^/]*?test)[^/]*?[/]*?)\\Z'],
             []
         )
         self.assertEqual(
@@ -2467,7 +2496,7 @@ class TestGlobMatchSpecial(unittest.TestCase):
 
         # The `globstar`s that are atomic do not wrap the pieces of the text that follows the last one.
         regex = glob.translate('**/src/**/test/**/*.py', flags=flags)[0][0]
-        self.assertTrue(regex.endswith('(?:^|[/]+)(?=[^/.])[^/]*?\\.py[/]*?)$'))
+        self.assertTrue(regex.endswith('(?:^|[/]+)(?=[^/.])[^/]*?\\.py[/]*?)\\Z'))
         self.assertEqual(regex.count('(?>'), 2)
 
     def test_atomic_globstars_equivalence(self):

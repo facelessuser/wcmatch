@@ -1819,6 +1819,12 @@ class TestTrailingNewline(unittest.TestCase):
         self.assertEqual(self.glob('!(*.py)', glob.EXTGLOB), ['b.py\n', 'd\n'])
         self.assertEqual(self.glob('?\n/f'), [os.path.join('d\n', 'f')])
 
+    def test_nodir_with_newline(self):
+        """Test that `NODIR` excludes directories with a newline in the name."""
+
+        self.assertEqual(self.glob('*', glob.NODIR), ['a.py', 'b.py\n'])
+        self.assertEqual(self.glob(b'*', glob.NODIR), [b'a.py', b'b.py\n'])
+
 
 class TestGlobPaths(unittest.TestCase):
     """Test `glob` paths."""

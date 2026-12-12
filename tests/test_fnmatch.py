@@ -409,49 +409,49 @@ class TestFnMatchTranslate(unittest.TestCase):
         flags = self.flags | fnmatch.FORCEUNIX
 
         p1, p2 = self.split_translate('*test[a-z]?|*test2[a-z]?|!test[!a-z]|!test[!-|a-z]', flags | fnmatch.N)
-        self.assertEqual(p1, [r'^(?s:(?=.|(?<=^)\Z).*?test[a-z].)$', r'^(?s:(?=.|(?<=^)\Z).*?test2[a-z].)$'])
-        self.assertEqual(p2, [r'^(?s:test[^a-z])$', r'^(?s:test[^\-\|a-z])$'])
+        self.assertEqual(p1, [r'^(?s:(?=.|(?<=^)\Z).*?test[a-z].)\Z', r'^(?s:(?=.|(?<=^)\Z).*?test2[a-z].)\Z'])
+        self.assertEqual(p2, [r'^(?s:test[^a-z])\Z', r'^(?s:test[^\-\|a-z])\Z'])
 
         p1, p2 = self.split_translate('test[]][!][][]', flags | fnmatch.U | fnmatch.C)
-        self.assertEqual(p1, [r'^(?s:test[\]][^\][]\[\])$'])
+        self.assertEqual(p1, [r'^(?s:test[\]][^\][]\[\])\Z'])
         self.assertEqual(p2, [])
 
         p1, p2 = self.split_translate('test[!]', flags)
-        self.assertEqual(p1, [r'^(?s:test\[!\])$'])
+        self.assertEqual(p1, [r'^(?s:test\[!\])\Z'])
         self.assertEqual(p2, [])
 
         p1, p2 = self.split_translate('|test|', flags)
-        self.assertEqual(p1, [r'^(?s:)$', r'^(?s:test)$'])
+        self.assertEqual(p1, [r'^(?s:)\Z', r'^(?s:test)\Z'])
         self.assertEqual(p2, [])
 
         p1, p2 = self.split_translate('-|-test|-', flags=flags | fnmatch.N | fnmatch.M)
         self.assertEqual(p1, [])
-        self.assertEqual(p2, [r'^(?s:)$', r'^(?s:test)$'])
+        self.assertEqual(p2, [r'^(?s:)\Z', r'^(?s:test)\Z'])
 
         p1, p2 = self.split_translate('test[^chars]', flags)
-        self.assertEqual(p1, [r'^(?s:test[^chars])$'])
+        self.assertEqual(p1, [r'^(?s:test[^chars])\Z'])
         self.assertEqual(p2, [])
 
         p1 = self.split_translate(R'test[^\\-\\&]', flags=flags)[0]
-        self.assertEqual(p1, [r'^(?s:test[^\\-\\\&])$'])
+        self.assertEqual(p1, [r'^(?s:test[^\\-\\\&])\Z'])
 
         p1 = self.split_translate(R'\\*\\?\\|\\[\\]', flags=flags)[0]
-        self.assertEqual(p1, [r'^(?s:\\.*?\\.\\)$', r'^(?s:\\[\\])$'])
+        self.assertEqual(p1, [r'^(?s:\\.*?\\.\\)\Z', r'^(?s:\\[\\])\Z'])
 
         p1 = self.split_translate(R'\\u0300', flags=flags | fnmatch.R)[0]
-        self.assertEqual(p1, [r'^(?s:\\u0300)$'])
+        self.assertEqual(p1, [r'^(?s:\\u0300)\Z'])
 
         p1 = self.split_translate('test[[:upper:]|]', flags=flags)[0]
-        self.assertEqual(p1, ['^(?s:test[A-Z\\|])$'])
+        self.assertEqual(p1, ['^(?s:test[A-Z\\|])\\Z'])
 
     def test_posix_range(self):
         """Test posix range."""
 
         p = fnmatch.translate(R'[[:ascii:]-z]', flags=self.flags | fnmatch.U | fnmatch.C)
-        self.assertEqual(p, (['^(?s:[\x00-\x7f\\-z])$'], []))
+        self.assertEqual(p, (['^(?s:[\x00-\x7f\\-z])\\Z'], []))
 
         p = fnmatch.translate(R'[a-[:ascii:]-z]', flags=self.flags | fnmatch.U | fnmatch.C)
-        self.assertEqual(p, (['^(?s:[a\\-\x00-\x7f\\-z])$'], []))
+        self.assertEqual(p, (['^(?s:[a\\-\x00-\x7f\\-z])\\Z'], []))
 
     @mock.patch('wcmatch.util.is_case_sensitive')
     def test_special_escapes(self, mock__iscase_sensitive):
@@ -464,37 +464,37 @@ class TestFnMatchTranslate(unittest.TestCase):
         p1, p2 = fnmatch.translate(
             R'test\x70\u0070\U00000070\160\N{LATIN SMALL LETTER P}', flags=flags | fnmatch.R
         )
-        self.assertEqual(p1, [r'^(?s:testppppp)$'])
+        self.assertEqual(p1, [r'^(?s:testppppp)\Z'])
         self.assertEqual(p2, [])
 
         p1, p2 = fnmatch.translate(
             R'test[\x70][\u0070][\U00000070][\160][\N{LATIN SMALL LETTER P}]', flags=flags | fnmatch.R
         )
-        self.assertEqual(p1, [r'^(?s:test[p][p][p][p][p])$'])
+        self.assertEqual(p1, [r'^(?s:test[p][p][p][p][p])\Z'])
         self.assertEqual(p2, [])
 
         p1, p2 = fnmatch.translate(R'test\t\m', flags=flags | fnmatch.R)
-        self.assertEqual(p1, [r'^(?s:test\	m)$'])
+        self.assertEqual(p1, [r'^(?s:test\	m)\Z'])
         self.assertEqual(p2, [])
 
         p1, p2 = fnmatch.translate(R'test[\\]test', flags=flags | fnmatch.R)
-        self.assertEqual(p1, [r'^(?s:test[\\]test)$'])
+        self.assertEqual(p1, [r'^(?s:test[\\]test)\Z'])
         self.assertEqual(p2, [])
 
         p1, p2 = fnmatch.translate('test[\\', flags=flags)
-        self.assertEqual(p1, [r'^(?s:test\[)$'])
+        self.assertEqual(p1, [r'^(?s:test\[)\Z'])
         self.assertEqual(p2, [])
 
         p1, p2 = fnmatch.translate(R'test\44test', flags=flags | fnmatch.R)
-        self.assertEqual(p1, [r'^(?s:test\$test)$'])
+        self.assertEqual(p1, [r'^(?s:test\$test)\Z'])
         self.assertEqual(p2, [])
 
         p1, p2 = fnmatch.translate(R'test\44', flags=flags | fnmatch.R)
-        self.assertEqual(p1, [r'^(?s:test\$)$'])
+        self.assertEqual(p1, [r'^(?s:test\$)\Z'])
         self.assertEqual(p2, [])
 
         p1, p2 = fnmatch.translate(R'test\400', flags=flags | fnmatch.R)
-        self.assertEqual(p1, [r'^(?s:testĀ)$'])
+        self.assertEqual(p1, [r'^(?s:testĀ)\Z'])
         self.assertEqual(p2, [])
 
         with pytest.raises(SyntaxError):

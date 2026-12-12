@@ -986,8 +986,8 @@ def test_groups_without_inverse_groups_translate_the_same(pattern, regex, captur
 
     flags = fnmatch.EXTMATCH | fnmatch.FORCEUNIX
     start = start_for(pattern)
-    assert fnmatch.translate(pattern, flags=flags)[0][0] == start + regex + ')$'
-    assert fnmatch.translate(pattern, flags=flags | fnmatch.CAPTURE)[0][0] == start + capture_regex + ')$'
+    assert fnmatch.translate(pattern, flags=flags)[0][0] == start + regex + ')\\Z'
+    assert fnmatch.translate(pattern, flags=flags | fnmatch.CAPTURE)[0][0] == start + capture_regex + ')\\Z'
 
 
 @pytest.mark.parametrize(
