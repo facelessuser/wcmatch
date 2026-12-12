@@ -1821,6 +1821,22 @@ class TestGlobMatchSpecial(unittest.TestCase):
             self.assertTrue(glob.globmatch(x + '(a|B', x + '(a|B', flags=flags))
             self.assertFalse(glob.globmatch(x + '(a|B', 'B', flags=flags))
 
+    def test_trailing_newline_names(self):
+        """Test that a trailing newline in a name is not treated as the end of the path."""
+
+        flags = self.flags | glob.FORCEUNIX
+        for name in ('.\n', '..\n', 'd/.\n', 'd/..\n', '.\n/x', '..\n/x'):
+            for extra in (glob.DOTMATCH, glob.DOTMATCH | glob.NODOTDIR):
+                with self.subTest(name=name, extra=extra):
+                    pattern = '*/*' if '/' in name else '*'
+                    self.assertTrue(glob.globmatch(name, pattern, flags=flags | extra))
+                    self.assertTrue(glob.globmatch(name, '**', flags=flags | extra))
+                    self.assertTrue(glob.globmatch(name.encode(), pattern.encode(), flags=flags | extra))
+        self.assertTrue(glob.globmatch('d/test.py\n', 'd/!(*.py)', flags=flags))
+        self.assertTrue(glob.globmatch('test.py\n', '!(*.py)', flags=flags | glob.MATCHBASE))
+        self.assertFalse(glob.globmatch('d/test.py', 'd/!(*.py)', flags=flags))
+        self.assertFalse(glob.globmatch('d/test.py\n', 'd/*.py', flags=flags))
+
     def test_empty_pattern_lists(self):
         """Test empty pattern lists."""
 
@@ -1990,7 +2006,7 @@ class TestGlobMatchSpecial(unittest.TestCase):
         flags |= glob.FORCEUNIX
 
         value = (
-            ['^(?s:(?>(?=[^/.]|(?<=^)$)[^/]*?test)[^/]*?[/]*?)$'],
+            ['^(?s:(?>(?=[^/.]|(?<=^)\\Z)[^/]*?test)[^/]*?[/]*?)$'],
             []
         )
         self.assertEqual(
@@ -2129,7 +2145,7 @@ class TestGlobMatchSpecial(unittest.TestCase):
         """Test that a name at the start of a path component requires a character, unless the path is empty."""
 
         flags = self.flags | glob.FORCEUNIX | glob.EXTGLOB
-        first = '(?=[^/]|(?<=^)$)'
+        first = '(?=[^/]|(?<=^)\\Z)'
         other = '(?=[^/])'
 
         def translate(pattern, extra=0):
@@ -2143,7 +2159,7 @@ class TestGlobMatchSpecial(unittest.TestCase):
                     self.assertEqual(regex.count(first), 1)
                     self.assertEqual(regex.count(other), 0)
                 win = glob.translate(pattern, flags=self.flags | glob.EXTGLOB | glob.FORCEWIN)[0][0]
-                self.assertEqual(win.count(r'(?=[^\\/]|(?<=^)$)'), 1)
+                self.assertEqual(win.count(r'(?=[^\\/]|(?<=^)\Z)'), 1)
 
         # A group that starts a later path component cannot, as there is at least a separator before it, and neither
         # can one after a `globstar`, or one when the pattern is matched against the base name of a path
@@ -2161,19 +2177,19 @@ class TestGlobMatchSpecial(unittest.TestCase):
         for pattern in ('a*(b)', 'src/a?(b)', 'src/!(a)', '**/!(a)'):
             with self.subTest(pattern=pattern):
                 self.assertNotIn(first, translate(pattern))
-        self.assertIn('(?=[^/.]|(?<=^)$)', translate('!(a)'))
-        self.assertNotIn('(?<=^)$', translate('src/!(a)'))
+        self.assertIn('(?=[^/.]|(?<=^)\\Z)', translate('!(a)'))
+        self.assertNotIn('(?<=^)\\Z', translate('src/!(a)'))
 
         # Stars follow the same rules
         for pattern in ('*', '*.py', '*a*b'):
             with self.subTest(pattern=pattern):
-                self.assertIn('(?=[^/.]|(?<=^)$)', translate(pattern))
-                self.assertIn('(?=[^/]|(?<=^)$)', translate(pattern, glob.DOTMATCH))
+                self.assertIn('(?=[^/.]|(?<=^)\\Z)', translate(pattern))
+                self.assertIn('(?=[^/]|(?<=^)\\Z)', translate(pattern, glob.DOTMATCH))
         for pattern in ('src/*', '**/*', '/*'):
             with self.subTest(pattern=pattern):
-                self.assertNotIn('(?<=^)$', translate(pattern))
-        self.assertNotIn('(?<=^)$', translate('*', glob.MATCHBASE))
-        self.assertEqual(translate('*/*.py').count('(?<=^)$'), 1)
+                self.assertNotIn('(?<=^)\\Z', translate(pattern))
+        self.assertNotIn('(?<=^)\\Z', translate('*', glob.MATCHBASE))
+        self.assertEqual(translate('*/*.py').count('(?<=^)\\Z'), 1)
 
     def test_atomic_globstars_translate(self):
         """Test that a `globstar` followed by another `globstar` is atomic along with the text between them."""
