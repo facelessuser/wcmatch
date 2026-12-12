@@ -1,9 +1,5 @@
 # Changelog
 
-## Unreleased
-
--   **DOCS**: Correct the `Path.rglob` signature to show `limit` instead of `path_limit`.
-
 ## 13.0
 
 -   **BREAK**: On Windows, treat junctions, which include volumes mounted on a folder, the same as symlinks. A `**` no
