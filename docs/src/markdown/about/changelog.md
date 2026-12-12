@@ -17,6 +17,12 @@
     inverse groups that are not inside another group also no longer copy what follows them a third time, so the
     regular expression only doubles in size with every group. The security considerations now describe this. Issue
     found by (@CyberVexryn).
+-   **FIX**: Fix a name that ends with a newline being treated as if the newline were the end of the path. With
+    `DOTGLOB`/`DOTMATCH`, a file named `.\n` or `..\n` was treated as `.` or `..`, so `*` did not match it and `glob`
+    did not return it, and with `EXTGLOB`/`EXTMATCH`, `!(*.py)` did not match `test.py\n`. Also, `glob` no longer
+    matches a wildcard path component against a name that only matches without its trailing newline, e.g. `*.py`
+    returned `test.py\n`. Internally, the generated patterns now use `\Z` instead of `$` to check for the end of a path
+    component, so the output of `translate` changes accordingly.
 
 ## 13.0
 

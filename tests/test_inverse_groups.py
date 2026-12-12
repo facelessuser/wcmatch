@@ -961,7 +961,7 @@ def test_inverse_exact_many_optional_parts_in_alternatives(matcher):
     assert matcher('abcdefghij', pattern)
 
 
-START = r'^(?s:(?!(?:(?<=[/])|(?<=^))(?:\.{1,2})(?:$|[/]))'
+START = r'^(?s:(?!(?:(?<=[/])|(?<=^))(?:\.{1,2})(?:\Z|[/]))'
 
 # The lengths of text that groups match are only kept for inverse groups, other groups translate the same without them
 UNTRACKED = [

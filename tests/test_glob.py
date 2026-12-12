@@ -1785,6 +1785,41 @@ class TestSymlinkLoopGlob(unittest.TestCase):
                 depth += 1
 
 
+@pytest.mark.skipif(sys.platform.startswith('win'), reason="Windows does not allow newlines in file names")
+class TestTrailingNewline(unittest.TestCase):
+    """Test file names that end with a newline."""
+
+    def setUp(self):
+        """Setup."""
+
+        self.tempdir = TESTFN + "_dir"
+        os.makedirs(os.path.join(self.tempdir, 'd\n'))
+        self.addCleanup(shutil.rmtree, self.tempdir)
+        for name in ('a.py', 'b.py\n', '.\n', '..\n', os.path.join('d\n', 'f')):
+            create_empty_file(os.path.join(self.tempdir, name))
+
+    def glob(self, pattern, flags=0):
+        """Glob in the temporary directory."""
+
+        root_dir = os.fsencode(self.tempdir) if isinstance(pattern, bytes) else self.tempdir
+        return sorted(glob.glob(pattern, flags=flags, root_dir=root_dir))
+
+    def test_wildcard_does_not_match_before_newline(self):
+        """Test that a wildcard segment does not match a name that only matches without its trailing newline."""
+
+        self.assertEqual(self.glob('*.py'), ['a.py'])
+        self.assertEqual(self.glob('b.p[y]'), [])
+        self.assertEqual(self.glob('?/f'), [])
+        self.assertEqual(self.glob(b'*.py'), [b'a.py'])
+
+    def test_dot_names_with_newline(self):
+        """Test that dot names followed by a newline are not treated as `.` and `..`."""
+
+        self.assertEqual(self.glob('*', glob.DOTGLOB), ['.\n', '..\n', 'a.py', 'b.py\n', 'd\n'])
+        self.assertEqual(self.glob('!(*.py)', glob.EXTGLOB), ['b.py\n', 'd\n'])
+        self.assertEqual(self.glob('?\n/f'), [os.path.join('d\n', 'f')])
+
+
 class TestGlobPaths(unittest.TestCase):
     """Test `glob` paths."""
 

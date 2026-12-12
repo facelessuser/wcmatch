@@ -227,7 +227,15 @@ class TestFnMatch:
 
         # Empty string cases
         ['*(a|b|c)', '', True, fnmatch.E],
-        ['', '', True, 0]
+        ['', '', True, 0],
+
+        # A trailing newline is part of the name, not the end of it
+        ['*', '.\n', True, 0],
+        ['*', '..\n', True, 0],
+        ['!(*.py)', 'test.py\n', True, fnmatch.E],
+        ['!(a)', '.\n', True, fnmatch.E],
+        ['*.py', 'test.py\n', False, 0],
+        ['!(*.py)', 'test.py', False, fnmatch.E]
     ]
 
     @classmethod
@@ -401,7 +409,7 @@ class TestFnMatchTranslate(unittest.TestCase):
         flags = self.flags | fnmatch.FORCEUNIX
 
         p1, p2 = self.split_translate('*test[a-z]?|*test2[a-z]?|!test[!a-z]|!test[!-|a-z]', flags | fnmatch.N)
-        self.assertEqual(p1, [r'^(?s:(?=.|(?<=^)$).*?test[a-z].)$', r'^(?s:(?=.|(?<=^)$).*?test2[a-z].)$'])
+        self.assertEqual(p1, [r'^(?s:(?=.|(?<=^)\Z).*?test[a-z].)$', r'^(?s:(?=.|(?<=^)\Z).*?test2[a-z].)$'])
         self.assertEqual(p2, [r'^(?s:test[^a-z])$', r'^(?s:test[^\-\|a-z])$'])
 
         p1, p2 = self.split_translate('test[]][!][][]', flags | fnmatch.U | fnmatch.C)
