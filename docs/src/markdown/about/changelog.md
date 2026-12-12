@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+-   **DOCS**: Correct the `Path.rglob` signature to show `limit` instead of `path_limit`.
+
 ## 11.2
 
 -   **NEW**: Drop support for Python 3.10.
