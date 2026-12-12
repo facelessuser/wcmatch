@@ -320,7 +320,7 @@ list(p.glob('**/*.txt', flags=pathlib.GLOBSTAR))
 #### `Path.rglob` {: #rglob}
 
 ```py
-def rglob(self, patterns, *, flags=0, path_limit=1000, exclude=None):
+def rglob(self, patterns, *, flags=0, limit=1000, exclude=None):
 ```
 
 `rglob` takes a pattern (or list of patterns) and flags. It also allows configuring the [max pattern
