@@ -295,6 +295,24 @@ enables not just dot files, but system hidden files as well.
 `SYMLINKS` enables the crawling of symlink directories. By default, symlink directories are ignored during the file
 crawl.
 
+> [!warning] Symlink Traversal Risks
+> Only use `SYMLINKS` on directories that you trust.
+>
+> -   A symlink can lead outside of the directory being searched, so files elsewhere on the system can be returned.
+> -   Loops are not detected. A symlink that points back to a directory containing it is traversed over and over until
+>     the operating system refuses to resolve the path. Just two such symlinks can create billions of paths, far too
+>     many to finish searching, and the results can exhaust memory.
+> -   Loops are not needed to cause this. A chain of a few dozen directories, each with two symlinks to the next one,
+>     also creates billions of paths.
+>
+> As symlinks are checked while a search is running, not using `SYMLINKS` cannot be relied upon to avoid them if the
+> directory is changed during the search.
+
+> [!note] Windows Junctions
+> On Windows, junctions are treated the same as symlink directories. This includes volumes mounted on a folder, which
+> Windows identifies in the same way as junctions. So a drive mounted on a folder will not be crawled unless `SYMLINKS`
+> is used.
+
 #### `wcmatch.CASE, wcmatch.C` {: #case}
 
 `CASE` forces case sensitivity. `CASE` has higher priority than [`IGNORECASE`](#ignorecase).
@@ -308,7 +326,7 @@ crawl.
 `RAWCHARS` causes string character syntax to be parsed in raw strings: `#!py r'\u0040'` --> `#!py r'@'`. This will
 handle standard string escapes and Unicode (including `#!py r'\N{CHAR NAME}'`).
 
-#### `fnmatch.NUMRANGE, fnmatch.ZN` {: #numrange}
+#### `wcmatch.NUMRANGE, wcmatch.ZN` {: #numrange}
 
 `NUMRANGE` enables ZSH style numerical ranges. This can be more preferable in some ways than using [`BRACE`](#brace) as
 `NUMRANGE` generates an inline regular expression that captures the range of numbers, while [`BRACE`](#brace) will
@@ -336,12 +354,30 @@ etc.
 > treated as a `NEGATE` pattern (even if `!(` doesn't yield a valid `EXTMATCH` pattern). To negate a pattern that starts
 > with a literal `(`, you must escape the bracket: `!\(`.
 
+> [!note] Inverse groups
+> Inverse groups, `!(...)`, that align to Bash behaviors are difficult to fully represent in regular expressions,
+> especially when it comes to interaction with some "greedy" patterns. This is not a bug in Wildcard Match per se, but
+> just a limitation of the approach. Inverse groups should be viewed as an approximation of extended inverse groups in
+> Bash.
+>
+> It should be noted that attempts to align behavior closer to Bash for specific cases can unalign behavior in other
+> areas, so we tried to pick the best balance we can.
+>
+> Requests for fixes in specific case alignment will be considered, but only after considering how practical the use
+> case is, how it may impact existing cases, and the complexity required to achieve it vs the value gained and
+> performance impact.
+
 > [!warning]
 > When using extended glob patterns, groups are translated from glob groups to regular expression groups: `+(...)` ->
 > `(...)+`, and so they are susceptible to the same kinds of performance based exploits that can occur in normal
-> regular expression. Be thoughtful about the patterns you create with these groups, and if in important, time critical
-> production systems, if the risk is not tolerable, do not enable. Read more about performance based issues in Regular
-> Expressions [here][regular-expression-redos].
+> regular expression.
+>
+> Additionally, `!(...)` are an approximation of Bash's implementation and require some complex handling and patterns.
+> These too can be susceptible to performance issues, especially when paired with bad patterns.
+>
+> Be thoughtful about the patterns you create with these groups, and if in important, time critical production systems,
+> if the risk is not tolerable, do not enable. Read more about performance based issues in Regular Expressions
+> [here][regular-expression-redos].
 
 #### `wcmatch.BRACE, wcmatch.B` {: #brace}
 

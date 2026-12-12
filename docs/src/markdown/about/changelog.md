@@ -4,9 +4,171 @@
 
 -   **DOCS**: Correct the `Path.rglob` signature to show `limit` instead of `path_limit`.
 
+## 13.0
+
+-   **BREAK**: On Windows, treat junctions, which include volumes mounted on a folder, the same as symlinks. A `**` no
+    longer traverses them unless `FOLLOW`, or `***` with `GLOBSTARLONG`, is used, and `WcMatch` no longer crawls them
+    unless `SYMLINKS` is used.
+-   **FIX**: Fix a pattern with several `**` (`GLOBSTAR`) and text between them, e.g. `**/src/**/test/**/*.py`, taking
+    seconds to reject a long path that does not match, as the time grew quickly with every `**`. The text between two
+    `**` is now only matched once, as it already was for a single `*`, so the time grows linearly with the length of
+    the path. This includes stars, number ranges, and extended glob groups between the `**`, and it applies to
+    `REALPATH` as well. Some cases are not improved, as the text can match a name that a `**` cannot: a group with an
+    alternative that starts with a dot, e.g. `@(src|.cache)`, a dot after only groups that can match nothing, e.g.
+    `?(a).git`, a wildcard like `.*` that can match `.` and `..` with `DOTMATCH`, and, with `REALPATH`, a path that
+    exists and crosses a symlink. Enabling `NODOTDIR` along with `DOTMATCH` avoids all of these except the symlink
+    case. The `GLOBSTAR` flag is now listed in the security considerations. Issue found by (@msoltanov) and
+    (@GeniusKangaroo).
+-   **FIX**: `fnmatch` allows inputs of `pathlib` objects, so fix typing to reflect that.
+-   **FIX**: Improve typing for filter functions.
+-   **FIX**: Improve `glob` performance with `GLOBSTAR`. A directory is no longer searched again for every way a
+    pattern can reach it, which was very slow for patterns with more than one `**`, e.g. `**/*/**/*.py`. The results
+    are unchanged, including how often each is returned with `NOUNIQUE`, but they may be returned in a different order.
+-   **FIX**: `glob` no longer keeps a set of returned files, to filter out duplicates, when a single pattern cannot
+    return any, so `iglob` doesn't use more memory with each result.
+-   **FIX**: Fix a single pattern returning a file more than once with `SCANDOTDIR`, e.g. `**/*/**/*.txt`.
+-   **FIX**: Improve `globfilter` performance with `REALPATH`. A directory is now checked for being a symlink once per
+    call instead of once for every file name under it, so a change made to it during a call may not be noticed.
+-   **FIX**: Fix a pattern with several `*` failing to match when a number range (`NUMRANGE`) with no upper bound
+    follows one of them, e.g. `*<5->*0` did not match `100`. This was a regression introduced in 11.2. Such a range now
+    tries the shortest number first, so with `CAPTURE`, the text may be divided differently between a group that holds
+    the range and what follows it.
+-   **FIX**: Fix an `EXTGLOB` group that can match nothing, e.g. `*(a)`, `?(a)`, or `@(a|)`, matching an empty path
+    component, which a `*` does not. For instance, `src/*(a)` matched `src/` and `src/*(a)/x` matched `src//x`, so
+    `globmatch` with `REALPATH` matched a directory like `src` for `*/*(a)` where `glob` did not.
+-   **FIX**: Match an empty path as Bash and Python's `fnmatch` do. A pattern that is a single path component that can
+    match nothing now matches it, e.g. `*`, `!(a)`, and `@(*)`, which `fnmatch` and `globmatch` rejected, and a pattern
+    that follows a `**`, or that has more than one path component, does not, e.g. `**/*(a)`, which matched it. With
+    `MATCHBASE`, a `**` is implied before the pattern, so only `''` and `**` match it.
+-   **FIX**: Reject relative `REALPATH` matches when `root_dir` is missing or is not a directory, including Windows
+    paths whose `.` or `..` components would otherwise hide the invalid root.
+-   **FIX**: Fix two nested `EXTGLOB`/`EXTMATCH` `!(...)` groups, e.g. `!(!(.hidden))` or `@(!(!(.*)))`, matching the
+    leading dot of a file name when `DOTGLOB`/`DOTMATCH` is disabled. Neither Bash nor `CAPTURE` matched such names.
+-   **FIX**: Fix an `EXTGLOB`/`EXTMATCH` `!(...)` group inside another group not matching an empty path, e.g. `@(!(a))`
+    with `CAPTURE`, or `@(!(a)|b)` and `+(!(a))` with or without it.
+-   **FIX**: Fix a `ValueError` for some patterns with nested `EXTGLOB`/`EXTMATCH` `!(...)` groups, e.g. `!(!(!()|))`
+    with `CAPTURE`, or `!(!(!()|)|!(!()|))`.
+-   **FIX**: Fix `CAPTURE` changing what some patterns with nested `EXTGLOB`/`EXTMATCH` `!(...)` groups match, e.g.
+    `+(!(!(!(b*))))*` did not match `b`. Everything inside a `!(...)` group is now parsed the same way with and without
+    `CAPTURE`. The text may be divided differently between the capturing groups.
+-   **FIX**: Fix an `EXTGLOB`/`EXTMATCH` `!(...)` group in a `?(...)` or `*(...)` group which is a whole alternative of
+    another group, e.g. `@(?(!(*.py))|x)` did not match `a.pyc`.
+-   **FIX**: Fix an `EXTGLOB`/`EXTMATCH` `@(...)` or `+(...)` group that can match nothing, inside another group,
+    letting  a literal dot after it match the leading dot of a file name without `CAPTURE`, e.g. `@(x|@(?(a)).b)`
+    matched `.b`. A few unusual patterns that Bash matches this way no longer match, e.g. `*(@(?(a)).).` no longer
+    matches `...`.
+
+## 12.0.4
+
+-   **FIX**: Include `bracex` 3.2.4 for minor bug fix.
+-   **FIX**: Avoid returning nonexistent directories for literal `.` and `..` prefixes when `root_dir` is missing or
+    is not a directory.
+
+## 12.0.3
+
+-   **FIX**: Fix `GLOBTILDE` not expanding `~` in an exclusion pattern when `MINUSNEGATE` is enabled, e.g. `-~/*.py`.
+
+## 12.0.2
+
+-   **FIX**: Require `bracex` 3.2.3 for a minor slash handling fix.
+-   **FIX**: Fix the implicit `**` added by `MATCHBASE` (or by `pathlib`'s `match`) being stacked on top of a pattern
+    that already starts with `**` or `***`. `globmatch` and `match` would match dot files and directories without
+    `DOTGLOB`, e.g. `**` with `MATCHBASE` matched `a/.hidden/file`, and `match('**/x')` matched `a/.hidden/x`, which is
+    not what `glob` and `rglob` return. In `glob`, `***` with `MATCHBASE` and `GLOBSTARLONG` stopped traversing
+    symlinks as `***` was treated as a plain name pattern.
+-   **FIX**: When `MATCHBASE` or `pathlib`'s `match` and `rglob` add an implicit `**`, and `GLOBSTARLONG` and `FOLLOW`
+    are enabled, the implicit `**` acts as `***`. As with any consecutive globstars, when it collapses with a `**` that
+    starts the pattern, the result must still traverse symlinks, e.g. `rglob('**/a.txt')` traverses symlinks, just like
+    `rglob('***/a.txt')`, and `glob('**')` with `MATCHBASE` does too. `glob` also no longer treats a pattern
+    with a slash, like `**/**`, as having no slash just because its consecutive globstars collapse to one, which
+    disagreed with `globmatch`.
+-   **FIX**: Fix `globmatch` with `REALPATH` rejecting a path that `glob` returns when a directory symlink can be
+    matched by a non-globstar component, e.g. `**/*/**/*.css` matching `assets/linked/app.css` where `linked` is a
+    symlink. The matcher now considers other ways of splitting the path between the `**`s and the rest of the pattern,
+    rather than only the first one the regular expression picks.
+
+## 12.0.1
+
+-   **FIX**: Require `bracex` 3.2.2 for bug fixes.
+-   **FIX**: Fix a non-terminal globstar consuming the final filename when the following extended group can match
+    nothing, e.g. `**/?(a)` matching `b`. This also affects the implicit globstar used by `MATCHBASE` and
+    `pathlib.match`.
+-   **FIX**: Fix `globmatch` with `REALPATH` rejecting a symlinked file when it is matched by a trailing `**`
+    (e.g. `**` or `dir/**`), disagreeing with `glob` and Bash, which both return such files.
+-   **FIX**: Preserve directory symlink traversal when collapsing adjacent `**` and `***` components with
+    `GLOBSTARLONG`, regardless of their order.
+
+## 12.0
+
+-   **BREAK**: Various fixes to `!(...)` patterns to more closely align to Bash. 100% Bash behavior is impossible with
+    regular expression, but behavior in many ways was improved, but there may be some surprising behavior changes.
+
+    -   **FIX**: Fix an `EXTGLOB`/`EXTMATCH` inverse group, `!(...)`, inside another group ignoring the rest of its
+        alternative and the text that follows the group, e.g. `@(!(a)b)` and `@(x|!(a))b` matched `ab`. They now follow
+        the same rule as inverse groups that are not in a group. Inside `+(...)` and `*(...)` groups, the rest is the
+        remainder of the alternative and the text after the loop. The rest of the alternative was ignored since 7.0.1,
+        and the text after the group since 2.2.1.
+    -   **FIX**: Fix an `EXTGLOB`/`EXTMATCH` inverse group, `!(...)`, inside another inverse group not ending where the
+        text consumed by the outer group ends, e.g. `!(!(a)|b)` matched `aa` and `!(a!(b))` matched `aba`. This also
+        caused `translate()` with `CAPTURE` to match differently than without it for these patterns. This was a
+        regression in 7.0.1.
+    -   **FIX**: An `EXTGLOB`/`EXTMATCH` inverse group, `!(...)`, whose patterns can only match text up to some length,
+        e.g. `!(foo)`, `!(a|bc)`, or `!(?(a)b)`, now matches any other text, whatever follows it, as it does in Bash.
+        For instance, `!(foo)*.txt` now matches `foo.txt` and `foobar.txt`, `!(a)*` matches `a`, and `+(!(foo))` matches
+        `foo`. Inverse groups with patterns that can match text of any length, e.g. `!(*.js)`, still need to know what
+        follows them and behave as before. Inverse groups inside other inverse groups follow the same rules, e.g.
+        `!(!(a)|b)*` matches `a` and `ab`, `!(!(a)*)` matches nothing, and `!(a!(b)*)` no longer matches `ab`.
+    -   **FIX**: An `EXTGLOB`/`EXTMATCH` inverse group, `!(...)`, whose patterns cannot match nothing can now match
+        nothing whenever the rest of the pattern matches, as it does in Bash, even when its patterns can match text of
+        any length. For instance, `!(*.js)*` and `!(a*)*` now match any name (following dot rules), where
+        `!(*.js)*` rejected `a.js` and `a.json`.
+
+-   **BREAK**: Match Bash logic such that `@(*|.a).b` can match `.b` in an extended pattern if the pattern contains an
+    explicit leading `.` in one of the alternatives exists. In this scenario, `*` is allowed to match nothing before
+    `.b`, but `*` won't physically match the `.`.
+-   **NEW**: Generate tighter regular expressions with the same behavior.
+-   **FIX**: A leading `*` can no longer match nothing so that a literal dot can match the leading dot of a file name,
+    e.g. `*.env` no longer matches `.env` unless `DOTGLOB`/`DOTMATCH` is enabled. This agrees with Bash, Python's
+    `glob`, and `fnmatch`, which already behaved this way. Use `.*env` to explicitly match hidden names.
+-   **FIX**: Fix `glob` and `iglob` missing a file name without a directory part, e.g. `a.txt`, when `dir_fd` is file
+    descriptor `0`, which a directory can get when it is opened while standard input is closed.
+-   **FIX**: Fix `WcMatch` returning a file after `kill` is called from a directory validation hook or its error
+    handler.
+-   **FIX**: Preserve bare drive roots such as `D:` in `WcMatch` on Windows, so searches use that drive's current
+    directory instead of its root directory.
+-   **FIX**: Fix a `?` or bracket expression after a leading `*` matching the leading dot of a file name, e.g. `*?a`
+    matching `.a`.
+-   **FIX**: Fix a wildcard in an `EXTGLOB`/`EXTMATCH` group, such as `?(old-)@(*)`, matching the leading dot of a file
+    name when the text before it, e.g. an optional group or the start of another group slot, matched nothing. Wildcards
+    in later iterations of a repeated group, e.g. `+(.?|*)` and `.a.`, are no longer wrongly restricted.
+-   **FIX**: Fix an `EXTGLOB`/`EXTMATCH` `@(...)` or `+(...)` group that can match nothing, e.g. `@(?(a))`,
+    `+(*(a))` or `@(a|?(b))`, letting a literal dot after it match the leading dot of a file name, e.g.
+    `@(?(a)).hidden` matching `.hidden`. Such a group must match something, so it can no longer be skipped to reach
+    the dot, as in Bash, unless `DOTGLOB`/`DOTMATCH` is enabled or an alternative starts with a dot.
+-   **FIX**: Fix a `?` or bracket expression at the start of a repeated `EXTGLOB` group matching a path separator in
+    `globmatch` and related functions, e.g. `+(?)` matching `a/b`. This was a regression in 11.0.1.
+-   **FIX**: Fix an `EXTGLOB`/`EXTMATCH` group that is simplified to a different group type, e.g. `@(+(b))` or
+    `@(!(b))`, losing its meaning when it is then reduced into its parent group. Repeats and negations were dropped,
+    e.g. `@(a|@(!(b)))` matched `b` and not `c`, and `!(@(+(a)))` matched `aa`. This was a regression in 11.0.
+-   **FIX**: Preserve byte file names when globbing with `dir_fd`, including names requiring surrogate escaping.
+-   **FIX**: Use the same case-insensitive matching for literal and wildcard path components in `glob` and `iglob`,
+    including Unicode case equivalences.
+-   **FIX**: Preserve a terminal directory separator after `GLOBSTAR` patterns in `globmatch`, `globfilter`, and
+    translated patterns. Patterns such as `**/` and `dir/**/` no longer match regular files.
+-   **FIX**: Require the literal prefix of recursive `glob` and `iglob` patterns such as `file/**` to name a directory.
+-   **FIX**: Count duplicate exclusion expansions toward the shared pattern limit in compiled matchers and translation.
+-   **FIX**: Treat an empty `root_dir` (`''` or `b''`) as the current directory in `glob` and `iglob`, including when
+    the directory is selected with `dir_fd`.
+-   **FIX**: Fix `glob` and `iglob` returning synthetic `.` and `..` matches with `SCANDOTDIR` when a directory
+    cannot be opened for scanning.
+-   **FIX**: Require `bracex` 3.2.1 which contains a number of brace related bug fixes.
+
 ## 11.2
 
 -   **NEW**: Drop support for Python 3.10.
+-   **FIX**: Require `bracex` 3.2 for various bug fixes.
+-   **FIX**: Filter filename iterables without evaluating their "truthiness", allowing collections such as `numpy`
+    arrays (@Lushiyao5).
 -   **FIX**: Improve performance when multiple `*` are used for file name matching. Performance is only improved in
     cases where variable length `EXTGLOB` patterns would not interfere with matching. Issue found by (@gistrec).
 -   **FIX**: Apply one pattern limit to includes and exclusions when scanning with `glob` and `iglob`, and preserve
@@ -175,8 +337,8 @@
 -   **NEW**: Cosmetic change of referring to the first `__init__` parameter as `root_dir` instead of `base`. This is to
     make it more clear when we are talking about the overall root directory that all paths are relative to vs the base
     path of a file which is relative to the root directory and the actual file name.
--   **NEW**: Internal attribute of `WcMatch` changed from `base` to `_root_dir`. This attribute is not really meant to be
-    referenced by users and as been marked as private.
+-   **NEW**: Internal attribute of `WcMatch` changed from `base` to `_root_dir`. This attribute is not really meant to
+    be referenced by users and as been marked as private.
 -   **NEW**: Drop requirement for `backrefs` and update documentation to note that POSIX properties never actually
     enabled the use of Unicode properties. While the documentation stated this and it was probably intended, it was
     never actually enabled. Currently, Wildcard match has chosen to keep with the ASCII definition for now as it has

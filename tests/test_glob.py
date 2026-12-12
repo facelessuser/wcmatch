@@ -9,6 +9,7 @@ made difference in implementation.
 3. We escape with backslashes not `[]`.
 4. A Window's path separator will be two backslashes in a pattern due to escape logic, not one.
 """
+import collections
 import contextlib
 from wcmatch import glob
 from wcmatch import pathlib
@@ -1314,6 +1315,41 @@ class TestCWD(_TestGlob):
 
         self.assert_equal(glob.glob('EF', root_dir=self.tempdir), ['EF'])
 
+    @pytest.mark.parametrize("pattern, root_dir, expected", [
+        ('EF', '', ['EF']),
+        ('E*', '', ['EF']),
+        ('**/EF', '', ['EF', os.path.join('a', 'bcd', 'EF')]),
+        (b'EF', b'', [b'EF']),
+        (b'E*', b'', [b'EF']),
+        (b'**/EF', b'', [b'EF', os.path.join(b'a', b'bcd', b'EF')]),
+    ])
+    def test_cwd_empty_root_dir(self, pattern, root_dir, expected):
+        """Treat an empty root directory as the current directory."""
+
+        with change_cwd(self.tempdir):
+            self.assert_equal(sorted(glob.glob(pattern, root_dir=root_dir, flags=glob.G)), sorted(expected))
+
+    @pytest.mark.skipif(not glob.SUPPORT_DIR_FD, reason="dir_fd is not supported on this system")
+    @pytest.mark.parametrize("pattern, root_dir, expected", [
+        ('EF', '', ['EF']),
+        ('E*', '', ['EF']),
+        ('**/EF', '', ['EF', os.path.join('a', 'bcd', 'EF')]),
+        (b'EF', b'', [b'EF']),
+        (b'E*', b'', [b'EF']),
+        (b'**/EF', b'', [b'EF', os.path.join(b'a', b'bcd', b'EF')]),
+    ])
+    def test_cwd_fd_empty_root_dir(self, pattern, root_dir, expected):
+        """Resolve an empty root directory relative to the supplied descriptor."""
+
+        dir_fd = os.open(self.tempdir, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            self.assert_equal(
+                sorted(glob.glob(pattern, root_dir=root_dir, dir_fd=dir_fd, flags=glob.G)),
+                sorted(expected)
+            )
+        finally:
+            os.close(dir_fd)
+
     def test_cwd_root_dir_pathlike(self):
         """Test root level glob when we switch directory via `root_dir` with a path-like object."""
 
@@ -1326,6 +1362,57 @@ class TestCWD(_TestGlob):
         dir_fd = os.open(self.tempdir, os.O_RDONLY | os.O_DIRECTORY)
         self.assert_equal(glob.glob('EF', dir_fd=dir_fd), ['EF'])
         os.close(dir_fd)
+
+    @pytest.mark.skipif(not glob.SUPPORT_DIR_FD, reason="dir_fd is not supported on this system")
+    @pytest.mark.parametrize("pattern, root_dir, expected", [
+        (b'EF', None, [b'EF']),
+        (b'E*', None, [b'EF']),
+        (b'a/bcd/E*', None, [b'a/bcd/EF']),
+        (b'**/EF', None, [b'EF', b'a/bcd/EF']),
+        (b'E*', b'a/bcd', [b'EF']),
+        ('**/EF', None, ['EF', 'a/bcd/EF']),
+    ])
+    def test_cwd_fd_dir_name_type(self, pattern, root_dir, expected):
+        """Keep descriptor-based directory entries in the pattern's string type."""
+
+        dir_fd = os.open(self.tempdir, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            self.assert_equal(
+                sorted(glob.glob(pattern, root_dir=root_dir, dir_fd=dir_fd, flags=glob.G)),
+                sorted(expected)
+            )
+        finally:
+            os.close(dir_fd)
+
+    @pytest.mark.skipif(not glob.SUPPORT_DIR_FD, reason="dir_fd is not supported on this system")
+    @pytest.mark.skipif(sys.platform == "darwin", reason="macOS cannot create file names with undecodable bytes")
+    def test_cwd_fd_dir_bytes_surrogateescape(self):
+        """Preserve undecodable bytes when scanning through a directory descriptor."""
+
+        name = b'raw-\xff'
+        path = os.path.join(os.fsencode(self.tempdir), name)
+        with open(path, 'wb'):
+            pass
+        dir_fd = os.open(self.tempdir, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            self.assert_equal(glob.glob(b'raw-*', dir_fd=dir_fd), [name])
+        finally:
+            os.close(dir_fd)
+            os.unlink(path)
+
+    @pytest.mark.skipif(not glob.SUPPORT_DIR_FD, reason="dir_fd is not supported on this system")
+    def test_cwd_fd_dir_zero(self):
+        """Test file descriptor `0`, which is a valid directory descriptor when standard input was closed."""
+
+        dir_fd = os.open(self.tempdir, os.O_RDONLY | os.O_DIRECTORY)
+        stdin = os.dup(0)
+        try:
+            os.dup2(dir_fd, 0)
+            self.assert_equal(glob.glob('EF', dir_fd=0), ['EF'])
+        finally:
+            os.dup2(stdin, 0)
+            os.close(stdin)
+            os.close(dir_fd)
 
     @pytest.mark.skipif(not glob.SUPPORT_DIR_FD, reason="dir_fd is not supported on this system")
     def test_cwd_dir_fd_globmatch(self):
@@ -1415,6 +1502,59 @@ class TestCase(_TestGlob):
             pytest.skip("Skipped")
         else:
             assert sorted(glob.glob(patterns, flags=glob.I, root_dir=self.tempdir)) == ['A', 'a']
+
+
+@pytest.mark.parametrize(
+    ('name', 'literal', 'matched'),
+    [
+        ('\u0131', 'i', True),
+        ('\u0130', 'i', True),
+        ('\u017f', 's', True),
+        ('\u03c2', '\u03c3', True),
+        ('i\u0307', '\u0130', False),
+        ('\u212a', 'k', True),
+        ('Name', 'name', True),
+        ('x', 'i', False)
+    ]
+)
+@pytest.mark.parametrize('layout', ['file', 'directory', 'wildcard-parent'])
+def test_case_insensitive_unicode_literals(tmp_path, name, literal, matched, layout):
+    """Literal path parts use the same case rules as wildcard parts and `globmatch`."""
+
+    if layout == 'directory':
+        relative = os.path.join(name, 'leaf.txt')
+        pattern = literal + '/leaf.txt'
+    elif layout == 'wildcard-parent':
+        relative = os.path.join('sub', name + '.txt')
+        pattern = '*/' + literal + '.txt'
+    else:
+        relative = name + '.txt'
+        pattern = literal + '.txt'
+
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
+    expected = [relative] if matched else []
+
+    assert glob.globmatch(relative, pattern, flags=glob.I) == matched
+    assert glob.glob(pattern, root_dir=tmp_path, flags=glob.I) == expected
+    assert list(glob.iglob(pattern, root_dir=tmp_path, flags=glob.I)) == expected
+    assert [os.path.relpath(p, tmp_path) for p in pathlib.Path(tmp_path).glob(pattern, flags=glob.I)] == expected
+    assert glob.glob(pattern, root_dir=tmp_path, flags=glob.I | glob.C) == []
+
+
+@pytest.mark.parametrize('binary', [False, True])
+def test_case_insensitive_escaped_literals(tmp_path, binary):
+    """Case-insensitive literal matching preserves escaped punctuation and byte patterns."""
+
+    name = 'name[.+].TXT'
+    (tmp_path / name).touch()
+    root = os.fsencode(tmp_path) if binary else str(tmp_path)
+    filename = os.fsencode(name) if binary else name
+    pattern = glob.escape(filename.lower())
+
+    assert glob.glob(pattern, root_dir=root, flags=glob.I) == [filename]
+    assert glob.glob(pattern, root_dir=root, flags=glob.I | glob.C) == []
 
 
 class TestGlobCornerCase(_TestGlob):
@@ -1739,6 +1879,11 @@ class TestTilde(unittest.TestCase):
             files = os.listdir(userpath)
             self.assertEqual(len(glob.glob('~{}/*'.format(user), flags=glob.T | glob.D)), len(files))
 
+    def test_tilde_minusnegate(self):
+        """Test tilde in an exclusion pattern with `MINUSNEGATE`."""
+
+        self.assertEqual(len(glob.glob(['~/*', '-~/*'], flags=glob.T | glob.D | glob.N | glob.M)), 0)
+
     def test_tilde_disabled(self):
         """Test when tilde is disabled."""
 
@@ -1879,6 +2024,103 @@ def test_optional_group_glob_directory(tmp_path, as_bytes, dotmatch):
     assert sorted(glob.glob(pattern, root_dir=root_dir, flags=flags)) == expected
 
 
+@pytest.mark.parametrize('as_bytes', [False, True])
+@pytest.mark.parametrize('dotmatch', [False, True])
+@pytest.mark.parametrize('pattern', ['*.env', '?(old-)@(*.env)', '@(*).env', '?(a)*.env', '*@(*.env)'])
+def test_wildcard_start_glob_directory(tmp_path, as_bytes, dotmatch, pattern):
+    """Directory scans do not let a wildcard that matches nothing reveal a hidden entry."""
+
+    for name in ['.env', 'a.env', '.notes.env']:
+        (tmp_path / name).touch()
+    flags = glob.EXTGLOB
+    expected = ['a.env']
+    if dotmatch:
+        flags |= glob.DOTMATCH
+        expected = ['.env', '.notes.env', 'a.env']
+    root_dir = str(tmp_path)
+    if as_bytes:
+        pattern, root_dir = pattern.encode(), os.fsencode(root_dir)
+        expected = [name.encode() for name in expected]
+
+    assert sorted(glob.glob(pattern, root_dir=root_dir, flags=flags)) == expected
+
+
+@pytest.mark.parametrize('globber', [glob.glob, glob.iglob], ids=['glob', 'iglob'])
+@pytest.mark.parametrize('encode', [str, os.fsencode], ids=['str', 'bytes'])
+@pytest.mark.parametrize('target_is_directory', [False, True], ids=['file', 'directory'])
+@pytest.mark.parametrize('suffix, flags', [('**', glob.GLOBSTAR), ('***', glob.GLOBSTARLONG)])
+def test_globstar_requires_directory_prefix(tmp_path, globber, encode, target_is_directory, suffix, flags):
+    """A literal prefix of a recursive glob must name a directory."""
+
+    target = tmp_path / 'target'
+    if target_is_directory:
+        target.mkdir()
+    else:
+        target.touch()
+    expected = [encode(os.path.join('target', ''))] if target_is_directory else []
+
+    assert list(globber(
+        encode('target/' + suffix), root_dir=encode(str(tmp_path)), flags=flags
+    )) == expected
+
+
+@pytest.mark.parametrize('as_bytes', [False, True])
+@pytest.mark.parametrize('root_kind', ['missing', 'file', 'directory'])
+@pytest.mark.parametrize('globber', [glob.glob, glob.iglob])
+def test_scandotdir_requires_directory_scan(tmp_path, as_bytes, root_kind, globber):
+    """Synthetic dot entries are only returned for directories that can be scanned."""
+
+    root = tmp_path / 'root'
+    if root_kind == 'file':
+        root.touch()
+    elif root_kind == 'directory':
+        root.mkdir()
+    pattern, root_dir = '.*', str(root)
+    expected = ['.', '..'] if root_kind == 'directory' else []
+    if as_bytes:
+        pattern, root_dir = pattern.encode(), os.fsencode(root_dir)
+        expected = [name.encode() for name in expected]
+
+    assert sorted(globber(pattern, root_dir=root_dir, flags=glob.SCANDOTDIR)) == expected
+
+
+@pytest.mark.parametrize('encode', [str, os.fsencode], ids=['str', 'bytes'])
+@pytest.mark.parametrize('root_kind', ['missing', 'file', 'directory'])
+def test_literal_dot_prefix_requires_directory_root(tmp_path, encode, root_kind):
+    """Literal dot prefixes must exist relative to the selected root directory."""
+
+    root = tmp_path / 'root'
+    if root_kind == 'file':
+        root.touch()
+    elif root_kind == 'directory':
+        root.mkdir()
+    root_dir = encode(str(root))
+    for pattern in ['./', '../', './**', './***']:
+        expected = [encode(os.path.join('..' if pattern == '../' else '.', ''))] if root_kind == 'directory' else []
+        for globber in (glob.glob, glob.iglob):
+            assert list(globber(encode(pattern), root_dir=root_dir, flags=glob.GLOBSTARLONG)) == expected
+        assert glob.globfilter(
+            expected, encode(pattern), root_dir=root_dir, flags=glob.GLOBSTARLONG | glob.REALPATH
+        ) == expected
+
+
+@pytest.mark.skipif(not glob.SUPPORT_DIR_FD, reason='Requires directory descriptor support')
+@pytest.mark.parametrize('encode', [str, os.fsencode], ids=['str', 'bytes'])
+def test_literal_dot_prefix_respects_dir_fd(tmp_path, encode):
+    """Check special directory prefixes relative to the directory descriptor."""
+
+    (tmp_path / 'file').touch()
+    (tmp_path / 'directory').mkdir()
+    dir_fd = os.open(tmp_path, os.O_RDONLY)
+    try:
+        for name in ['missing', 'file', 'directory']:
+            expected = [encode(os.path.join('.', ''))] if name == 'directory' else []
+            for globber in (glob.glob, glob.iglob):
+                assert list(globber(encode('./**'), root_dir=encode(name), dir_fd=dir_fd, flags=glob.G)) == expected
+    finally:
+        os.close(dir_fd)
+
+
 class TestInputTypes(unittest.TestCase):
     """Test input types."""
 
@@ -1904,3 +2146,149 @@ class TestInputTypes(unittest.TestCase):
         """Test empty patterns with current working directory."""
 
         self.assertEqual(glob.glob([], root_dir='.'), [])
+
+
+@pytest.mark.parametrize('as_bytes', [False, True])
+@pytest.mark.parametrize(
+    'pattern,expected',
+    [
+        ('**/*/**/*.txt', {'a/a/x.txt': 2, 'a/a/a/x.txt': 3}),
+        ('**/a/**/*.txt', {'a/a/x.txt': 2, 'a/a/a/x.txt': 3}),
+        ('**/*/**/*/**/*.txt', {'a/a/x.txt': 1, 'a/a/a/x.txt': 3}),
+        (
+            '**/a/**',
+            {
+                'a/': 1, 'a/a': 1, 'a/a/': 1, 'a/a/x.txt': 2, 'a/a/a': 2, 'a/a/a/': 1, 'a/a/a/x.txt': 3
+            }
+        ),
+        ('**/*/**/../x.txt', {'a/a/a/../x.txt': 3})
+    ]
+)
+def test_overlapping_globstar_results(tmp_path, as_bytes, pattern, expected):
+    """A result is unique by default, otherwise it is returned once for each way the pattern matches it."""
+
+    (tmp_path / 'a' / 'a' / 'a').mkdir(parents=True)
+    (tmp_path / 'a' / 'a' / 'x.txt').touch()
+    (tmp_path / 'a' / 'a' / 'a' / 'x.txt').touch()
+    root = str(tmp_path)
+    expected = {os.path.join(*k.split('/')): v for k, v in expected.items()}
+    if as_bytes:
+        root = os.fsencode(root)
+        pattern = os.fsencode(pattern)
+        expected = {os.fsencode(k): v for k, v in expected.items()}
+
+    results = glob.glob(pattern, root_dir=root, flags=glob.GLOBSTAR)
+    assert sorted(results) == sorted(expected)
+
+    results = glob.glob(pattern, root_dir=root, flags=glob.GLOBSTAR | glob.NOUNIQUE)
+    assert collections.Counter(results) == expected
+
+
+@pytest.mark.parametrize('flags', [0, glob.NOUNIQUE, glob.FOLLOW])
+@pytest.mark.parametrize(
+    'pattern',
+    ['**/*.txt', '**/*/*.txt', '**/b/**/*.txt', '**/*/**/*.txt', '**/*/**/*/**/*.txt']
+)
+def test_globstar_lists_each_directory_once(tmp_path, monkeypatch, pattern, flags):
+    """No matter how many ways there are to reach a directory, it should only be searched once."""
+
+    (tmp_path / 'b' / 'b' / 'b' / 'b').mkdir(parents=True)
+    (tmp_path / 'b' / 'b' / 'b' / 'b' / 'x.txt').touch()
+
+    listed = []
+    scandir = os.scandir
+
+    def record(path):
+        listed.append(path)
+        return scandir(path)
+
+    monkeypatch.setattr('wcmatch.glob.os.scandir', record)
+
+    assert glob.glob(pattern, root_dir=str(tmp_path), flags=glob.GLOBSTAR | flags)
+    assert len(listed) == len(set(listed)) == 5
+
+
+def _unique_tree(root):
+    """Create a tree where there is often more than one way to reach a file."""
+
+    (root / 'a' / 'a' / '.h').mkdir(parents=True)
+    for name in ('x.txt', 'a/a/x.txt', 'a/a/.h/x.txt'):
+        (root / name).touch()
+
+
+@pytest.mark.parametrize('flags', [0, glob.SCANDOTDIR, glob.SCANDOTDIR | glob.NODOTDIR, glob.NODOTDIR])
+@pytest.mark.parametrize(
+    'pattern',
+    ['**', '**/', '**/*.txt', '**/*/**/*.txt', '**/a/**', 'a/**/', '*/a/*', '**/./**/*.txt']
+)
+def test_single_pattern_keeps_no_results(tmp_path, pattern, flags):
+    """A single pattern that cannot find duplicates should return unique results without retaining them."""
+
+    _unique_tree(tmp_path)
+    walker = glob.Glob(pattern, root_dir=str(tmp_path), flags=glob.GLOBSTAR | flags)
+    results = list(walker.glob())
+
+    assert results
+    assert len(results) == len(set(results))
+    assert not walker.seen
+
+
+@pytest.mark.parametrize(
+    'pattern,flags',
+    [
+        ('**/a/**/', 0),
+        ('**/a/**', glob.MARK),
+        ('**/a/**/', glob.SCANDOTDIR)
+    ]
+)
+def test_single_pattern_filters_duplicates(tmp_path, pattern, flags):
+    """A single pattern that can find the same path in two ways must filter the results."""
+
+    _unique_tree(tmp_path)
+    flags |= glob.GLOBSTAR
+    results = glob.glob(pattern, root_dir=str(tmp_path), flags=flags)
+    assert len(results) == len(set(results))
+
+    # Confirm that this is a case with duplicates to filter.
+    repeats = glob.glob(pattern, root_dir=str(tmp_path), flags=flags | glob.NOUNIQUE)
+    assert len(repeats) > len(set(repeats))
+    assert set(repeats) == set(results)
+
+
+@pytest.mark.parametrize(
+    'pattern,flags',
+    [
+        ('**/a/**', 0),
+        ('**/a/**/', 0),
+        ('**/./**/*.txt', 0),
+        ('**/.*/**/*.txt', glob.SCANDOTDIR),
+        ('**/*/**/*.txt', glob.SCANDOTDIR),
+        ('**/*.txt', 0)
+    ]
+)
+def test_single_pattern_pathlib_unique(tmp_path, pattern, flags):
+    """`pathlib` normalizes paths, but should still only return unique results."""
+
+    _unique_tree(tmp_path)
+    results = list(pathlib.Path(str(tmp_path)).glob(pattern, flags=glob.GLOBSTAR | flags))
+    assert results
+    assert len(results) == len(set(results))
+
+
+@pytest.mark.parametrize(
+    'patterns,flags',
+    [
+        (['**/*.txt', 'a/**'], 0),
+        ('{**/*.txt,a/**}', glob.BRACE),
+        ('**/*.txt|a/**', glob.SPLIT)
+    ]
+)
+def test_multiple_patterns_keep_results(tmp_path, patterns, flags):
+    """Multiple patterns must retain results to filter duplicates."""
+
+    _unique_tree(tmp_path)
+    walker = glob.Glob(patterns, root_dir=str(tmp_path), flags=glob.GLOBSTAR | flags)
+    results = list(walker.glob())
+
+    assert len(results) == len(set(results))
+    assert walker.seen

@@ -55,7 +55,8 @@ matching:
     ensure duplicate results are filtered out. This only occurs when more than one inclusive pattern is given, or a
     pattern is expanded into multiple, inclusive patterns via [`BRACE`](#brace) or [`SPLIT`](#split). When
     this occurs, an internal set is kept to track the results returned so that duplicates can be filtered. This will not
-    occur if only a single, inclusive pattern is given or the [`NOUNIQUE`](#nounique) flag is specified.
+    occur if only a single, inclusive pattern is given or the [`NOUNIQUE`](#nounique) flag is specified, with the few
+    exceptions described under [`NOUNIQUE`](#nounique).
 
 -   Python's [`pathlib`][pathlib] has logic to ignore `.` when used as a directory in both the file path and glob
     pattern. We do not alter how [`pathlib`][pathlib] stores paths, but our implementation allows explicit use of `.` as
@@ -362,7 +363,7 @@ insensitively, but the rest of the path will have case sensitive logic applied.
 
 `IGNORECASE` forces case insensitivity. [`CASE`](#case) has higher priority than `IGNORECASE`.
 
-#### `glob.RAWCHARS, glob.R` {: #rawchars}
+#### `pathlib.RAWCHARS, pathlib.R` {: #rawchars}
 
 `RAWCHARS` causes string character syntax to be parsed in raw strings: `#!py r'\u0040'` --> `#!py r'@'`. This will
 handle standard string escapes and Unicode including `#!py r'\N{CHAR NAME}'`.
@@ -402,11 +403,12 @@ When `MINUSNEGATE` is used with [`NEGATE`](#negate), exclusion patterns are reco
 
 `GLOBSTAR` enables the feature where `**` matches zero or more directories.
 
-#### `glob.GLOBSTARLONG, glob.GL` {: #globstarlong}
+#### `pathlib.GLOBSTARLONG, pathlib.GL` {: #globstarlong}
 
 > [!new] New 10.0
 
-When `GLOBSTARLONG` is enabled `***` will act like `**`, but will cause symlinks to be traversed as well.
+When `GLOBSTARLONG` is enabled `***` will act like `**`, but will cause symlinks to be traversed as well. Be aware
+of the [risks of traversing symlinks](#follow).
 
 Enabling `GLOBSTARLONG` automatically enables [`GLOBSTAR`](#globstar).
 
@@ -421,6 +423,26 @@ implicit leading `**` that [`MATCHBASE`](#matchbase) applies to act as an implic
 `FOLLOW` will have no affect if using [`GLOBSTARLONG`](#globstarlong) and an explicit `***` will be required to traverse
 a symlink. `FOLLOW` will have an affect if enabled with [`GLOBSTARLONG`](#globstarlong) and [`MATCHBASE`](#matchbase)
 and will cause the implicit leading `**` that `MATCHBASE` applies to act as an implicit `***`.
+
+> [!warning] Symlink Traversal Risks
+> Only traverse symlinks in directories that you trust.
+>
+> -   A symlink can lead outside of the directory being searched, so files elsewhere on the system can be returned or
+>     matched.
+> -   Loops are not detected. A symlink that points back to a directory containing it is traversed over and over until
+>     the operating system refuses to resolve the path. Just two such symlinks can create billions of paths, far too
+>     many to finish searching, and the results can exhaust memory.
+> -   Loops are not needed to cause this. A chain of a few dozen directories, each with two symlinks to the next one,
+>     also creates billions of paths.
+>
+> Not using `FOLLOW` or `***` does not avoid every symlink. It only keeps `**` from traversing them, while other parts
+> of a pattern, such as `*` or a literal name, still do. And as symlinks are checked while a search is running, no
+> symlink rule can be relied upon if the directory is changed during the search.
+
+> [!note] Windows Junctions
+> On Windows, junctions are treated the same as symlink directories. This includes volumes mounted on a folder, which
+> Windows identifies in the same way as junctions. So `**` will not traverse a drive mounted on a folder unless
+> [`FOLLOW`](#follow) (or `***` with [`GLOBSTARLONG`](#globstarlong)) is used.
 
 #### `pathlib.REALPATH, pathlib.P` {: #realpath}
 
@@ -450,15 +472,15 @@ that the path must meet the following in order to match:
 
 #### `pathlib.DOTGLOB, pathlib.D` {: #dotglob}
 
-By default, globbing and matching functions will not match file or directory names that start with dot `.` unless
-matched with a literal dot. `DOTGLOB` allows the meta characters (such as `*`) to glob dots like any other character.
-Dots will not be matched in `[]`, `*`, or `?`.
+By default, globbing and matching functions will not match file or directory names that start with `.` unless matched
+with a literal dot. `DOTMATCH` allows the meta characters (such as  `[]`, `*`, or `?`) to match dots like any other
+character.
 
 Alternatively `DOTMATCH` will also be accepted for consistency with the other provided libraries. Both flags are exactly
 the same and are provided as a convenience in case the user finds one more intuitive than the other since `DOTGLOB` is
 often the name used in Bash.
 
-#### `pathlib.NODOTDIR, glob.Z` {: #nodotdir}
+#### `pathlib.NODOTDIR, pathlib.Z` {: #nodotdir}
 
 `NOTDOTDIR` fundamentally changes how glob patterns deal with `.` and `..`. This is great if you'd prefer a more Zsh
 feel when it comes to special directory matching. When `NODOTDIR` is enabled, "magic" patterns, such as `.*`, will not
@@ -482,6 +504,14 @@ list(pathlib.Path('.').glob(['docs/..', '!*/.*'], flags=pathlib.NEGATE | pathlib
 list(pathlib.Path('.').glob(['docs/..', '!*/..'], flags=pathlib.NEGATE | pathlib.NODOTDIR))
 ```
 
+When combined with [`DOTGLOB`](#dotglob), `NODOTDIR` also keeps matching fast when a pattern has several `**` with
+text between them that starts with a dot, such as `**/.*/**/test/**/*.py` or `**/@(src|.cache)/**/test/**/*.py`. A `**`
+cannot match `.` and `..`, so without `NODOTDIR` the time to reject a long path can grow quickly with every such `**`.
+See [Security Considerations](./index.md#security-considerations).
+
+[`SCANDOTDIR`](#scandotdir) makes `glob` return `.` and `..` from a directory scan, which `NODOTDIR` stops a "magic"
+pattern like `.*` from matching, so enabling both is rarely practical.
+
 > [!new] New 7.0
 > `NODOTDIR` was added in 7.0.
 
@@ -504,14 +534,14 @@ change how glob patterns behave, you can use [`NODOTDIR`](#nodotdir).
 
 ```py play
 from wcmatch import pathlib
-list(pathlib.Path('.').glob('**/.*', flags=glob.GLOBSTAR | glob.DOTGLOB))
+list(pathlib.Path('.').glob('**/.*', flags=pathlib.GLOBSTAR | pathlib.DOTGLOB))
 list(pathlib.Path('.').glob('**/.*', flags=pathlib.GLOBSTAR | pathlib.DOTGLOB | pathlib.SCANDOTDIR))
 ```
 
 > [!new] New 7.0
 > `SCANDOTDIR` was added in 7.0.
 
-#### `fnmatch.NUMRANGE, fnmatch.ZN` {: #numrange}
+#### `pathlib.NUMRANGE, pathlib.ZN` {: #numrange}
 
 `NUMRANGE` enables ZSH style numerical ranges. This can be more preferable in some ways than using [`BRACE`](#brace) as
 `NUMRANGE` generates an inline regular expression that captures the range of numbers, while [`BRACE`](#brace) will
@@ -544,12 +574,30 @@ often the name used in Bash.
 > be treated as a [`NEGATE`](#negate) pattern (even if `!(` doesn't yield a valid `EXTGLOB` pattern). To negate
 > a pattern that starts with a literal `(`, you must escape the bracket: `!\(`.
 
+> [!note] Inverse groups
+> Inverse groups, `!(...)`, that align to Bash behaviors are difficult to fully represent in regular expressions,
+> especially when it comes to interaction with some "greedy" patterns. This is not a bug in Wildcard Match per se, but
+> just a limitation of the approach. Inverse groups should be viewed as an approximation of extended inverse groups in
+> Bash.
+>
+> It should be noted that attempts to align behavior closer to Bash for specific cases can unalign behavior in other
+> areas, so we tried to pick the best balance we can.
+>
+> Requests for fixes in specific case alignment will be considered, but only after considering how practical the use
+> case is, how it may impact existing cases, and the complexity required to achieve it vs the value gained and
+> performance impact.
+
 > [!warning]
 > When using extended glob patterns, groups are translated from glob groups to regular expression groups: `+(...)` ->
 > `(...)+`, and so they are susceptible to the same kinds of performance based exploits that can occur in normal
-> regular expression. Be thoughtful about the patterns you create with these groups, and if in important, time critical
-> production systems, if the risk is not tolerable, do not enable. Read more about performance based issues in Regular
-> Expressions [here][regular-expression-redos].
+> regular expression.
+>
+> Additionally, `!(...)` are an approximation of Bash's implementation and require some complex handling and patterns.
+> These too can be susceptible to performance issues, especially when paired with bad patterns.
+>
+> Be thoughtful about the patterns you create with these groups, and if in important, time critical production systems,
+> if the risk is not tolerable, do not enable. Read more about performance based issues in Regular Expressions
+> [here][regular-expression-redos].
 
 #### `pathlib.BRACE, pathlib.B` {: #brace}
 
@@ -621,9 +669,9 @@ list(pathlib.Path('.').glob('README.md|LICENSE.md', flags=pathlib.SPLIT))
 desired.
 
 ```py play
-from wcmatch import glob
-glob.glob('{*,README}.md', flags=glob.BRACE | glob.NOUNIQUE)
-glob.glob('{*,README}.md', flags=glob.BRACE )
+from wcmatch import pathlib
+list(pathlib.Path('.').glob('{*,README}.md', flags=pathlib.BRACE | pathlib.NOUNIQUE))
+list(pathlib.Path('.').glob('{*,README}.md', flags=pathlib.BRACE ))
 ```
 
 By default, only unique paths are returned in [`glob`](#glob) and [`rglob`](#rglob). Normally this is what a
@@ -639,6 +687,11 @@ pattern expansions due to [`BRACE`](#brace) or [`SPLIT`](#split) will act as if 
 provided, and will trigger the duplicate filtering logic. Lastly, if [`SCANDOTDIR`](#scandotdir) is enabled, even
 singular inclusive patterns will trigger duplicate filtering logic to protect against cases where `pathlib` will
 normalize two unique results to be the same path, such as `.hidden` and `.hidden/.` which get normalized to `.hidden`.
+For the same reason, a single pattern will trigger the logic if it contains `.` as a literal directory.
+
+A single pattern will also trigger the duplicate filtering logic if it has a [`GLOBSTAR`](#globstar) (`**`) at the end
+and another one earlier. For instance, `**/a/**` can match the directory `a/a` in two ways, once with a trailing slash
+which [`pathlib`][pathlib] removes.
 
 `NOUNIQUE` disables all of the aforementioned "unique" optimizations, but only for [`glob`](#glob) and
 [`rglob`](#rglob). Functions like [`globmatch`](#globmatch) and [`match`](#match) would get no

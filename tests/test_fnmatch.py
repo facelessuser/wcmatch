@@ -4,6 +4,7 @@ import unittest
 import re
 import sys
 import os
+import pathlib
 import pytest
 import copy
 import wcmatch.fnmatch as fnmatch
@@ -400,7 +401,7 @@ class TestFnMatchTranslate(unittest.TestCase):
         flags = self.flags | fnmatch.FORCEUNIX
 
         p1, p2 = self.split_translate('*test[a-z]?|*test2[a-z]?|!test[!a-z]|!test[!-|a-z]', flags | fnmatch.N)
-        self.assertEqual(p1, [r'^(?s:(?=.).*?test[a-z].)$', r'^(?s:(?=.).*?test2[a-z].)$'])
+        self.assertEqual(p1, [r'^(?s:(?=.|(?<=^)$).*?test[a-z].)$', r'^(?s:(?=.|(?<=^)$).*?test2[a-z].)$'])
         self.assertEqual(p2, [r'^(?s:test[^a-z])$', r'^(?s:test[^\-\|a-z])$'])
 
         p1, p2 = self.split_translate('test[]][!][][]', flags | fnmatch.U | fnmatch.C)
@@ -957,6 +958,26 @@ class TestExtendedCases(unittest.TestCase):
 
         self.assertFalse(fnmatch.fnmatch('abcd', '*@(abcd|b)*e*', flags=flags))
 
+    def test_atomic_stars_with_number_ranges(self):
+        """Test that atomic stars do not cause lost matches with number ranges."""
+
+        flags = fnmatch.NUMRANGE
+
+        for pattern, name in (
+            ('*<5->*0', '100'),
+            ('*<5->*0*', '100'),
+            ('a*<5->*0*b', 'a100b'),
+            ('*<->0*0', '1100'),
+            ('*<->1*1', '1011'),
+            ('*a<10->1*1', 'a95500151'),
+            ('*<5->*<5->*0', '5100'),
+            ('*<5-100>*0', '100')
+        ):
+            with self.subTest(pattern=pattern, name=name):
+                self.assertTrue(fnmatch.fnmatch(name, pattern, flags=flags))
+
+        self.assertFalse(fnmatch.fnmatch('40', '*<5->*0', flags=flags))
+
     def test_and(self):
         """Test reduction of the `@` group and other groups."""
 
@@ -1009,10 +1030,11 @@ class TestExtendedCases(unittest.TestCase):
         self.assert_group_equal('!(a|?(b|c)|d)', '!(a|b|c||d)')
         self.assert_group_equal('!(a|b|?(c|d))', '!(a|b|c|d|)')
 
-        self.assert_group_equal('@(?(a|b|c))', '?(a|b|c)')
+        # An optional group can be skipped on a leading dot, but a group that must match something cannot.
+        self.assert_group_equal('@(?(a|b|c))', '@(a|b|c|)')
         self.assert_group_equal('?(?(a|b|c))', '?(a|b|c)')
         self.assert_group_equal('*(?(a|b|c))', '*(a|b|c)')
-        self.assert_group_equal('+(?(a|b|c))', '*(a|b|c)')
+        self.assert_group_equal('+(?(a|b|c))', '+(a|b|c|)')
 
     def test_more_or_none(self):
         """Test reduction of the `*` group and other groups."""
@@ -1025,7 +1047,7 @@ class TestExtendedCases(unittest.TestCase):
         self.assert_group_equal('+(a|*(b|c)|d)', '+(a|b|c||d)')
         self.assert_group_equal('+(a|b|*(c|d))', '+(a|b|c|d|)')
 
-        self.assert_group_equal('@(*(a|b|c))', '*(a|b|c)')
+        self.assert_group_equal('@(*(a|b|c))', '+(a|b|c|)')
 
     def test_one_or_more(self):
         """Test reduction of the `+` group and other groups."""
@@ -1047,6 +1069,17 @@ class TestExtendedCases(unittest.TestCase):
 
         self.assert_group_equal('@(!(a|b|c))', '!(a|b|c)')
         self.assert_group_equal('!(!(a|b|c))', '@(a|b|c)')
+
+    def test_promoted_group_reduction(self):
+        """Test that a group promoted to another type is reduced into its parent as the promoted type."""
+
+        self.assert_group_equal('@(a|@(!(b)))', '@(a|!(b))')
+        self.assert_group_equal('@(a|@(+(b)))', '@(a|+(b))')
+        self.assert_group_equal('@(a|@(*(b)))', '@(a|*(b))')
+        self.assert_group_equal('@(a|@(?(b)))', '@(a|?(b))')
+        self.assert_group_equal('+(a|@(+(b)))', '+(a|+(b))')
+        self.assert_group_equal('!(@(+(a)))', '!(+(a))')
+        self.assert_group_equal('!(@(?(a)))', '!(?(a))')
 
     def test_mixed(self):
         """Test mixed cases."""
@@ -1200,3 +1233,336 @@ def test_optional_group_literal_dot(as_bytes, capture):
 
     assert fnmatch.fnmatch(hidden, pattern, flags=flags)
     assert fnmatch.fnmatch(visible, pattern, flags=flags)
+
+
+@pytest.mark.parametrize(
+    ('pattern', 'visible'),
+    [
+        ('*.env', 'a.env'),
+        ('**.env', 'a.env'),
+        ('?(old-)@(*)', 'a.env'),
+        ('*@(*)', 'a.env'),
+        ('@(*?env)', 'a.env'),
+        ('@(*).env', 'a.env'),
+        ('+(*).env', 'a.env'),
+        ('*@(*.env)', 'a.env'),
+        ('?(a)@(*.env)', 'a.env'),
+        ('?(a)*.env', 'a.env'),
+        ('*(a)*.env', 'a.env'),
+        ('@(a|*).env', 'a.env'),
+        ('@(?(a)*).env', 'a.env'),
+        ('!(a).env', 'b.env'),
+        ('?(x)!(a).env', 'b.env'),
+    ]
+)
+@pytest.mark.parametrize('as_bytes', [False, True])
+@pytest.mark.parametrize('capture', [False, True])
+@pytest.mark.parametrize('dotmatch', [False, True])
+def test_wildcard_start_leading_dot_fnmatch(pattern, visible, as_bytes, capture, dotmatch):
+    """A wildcard at the start of a name never matches the leading dot, even when it matches nothing."""
+
+    flags = fnmatch.EXTMATCH | fnmatch.FORCEUNIX
+    if capture:
+        flags |= fnmatch.CAPTURE
+    if dotmatch:
+        flags |= fnmatch.DOTMATCH
+    hidden = '.env'
+    if as_bytes:
+        pattern, hidden, visible = pattern.encode(), hidden.encode(), visible.encode()
+
+    assert fnmatch.fnmatch(hidden, pattern, flags=flags) is dotmatch
+    assert fnmatch.fnmatch(visible, pattern, flags=flags)
+
+
+@pytest.mark.parametrize('pattern', ['+(.?|*)', '*(.?|*)', '+(*|.?)', '+(.|*)'])
+def test_group_loop_wildcard_after_first_iteration_fnmatch(pattern):
+    """Only the first iteration of a group at the start of a name is restricted from matching a leading dot."""
+
+    flags = fnmatch.EXTMATCH | fnmatch.FORCEUNIX
+
+    assert fnmatch.fnmatch('.a.', pattern, flags=flags)
+    assert fnmatch.fnmatch('.a..', pattern, flags=flags)
+    assert not fnmatch.fnmatch('..', pattern, flags=flags)
+
+
+@pytest.mark.parametrize(
+    ('pattern', 'plain', 'matches', 'excludes'),
+    [
+        ('@(a|@(!(b)))', '@(a|!(b))', ['a', 'c', 'bb'], ['b']),
+        ('@(a|@(+(b)))', '@(a|+(b))', ['a', 'b', 'bb'], ['c']),
+        ('@(a|@(*(b)))', '@(a|*(b))', ['a', 'b', 'bb'], ['c']),
+        ('@(a|@(?(b)))', '@(a|?(b))', ['a', 'b'], ['bb', 'c']),
+        ('+(a|@(+(b)))', '+(a|+(b))', ['a', 'bb', 'ab'], ['c']),
+        ('!(@(+(a)))', '!(+(a))', ['ab', 'b'], ['a', 'aa']),
+        ('!(@(?(a)))', '!(?(a))', ['aa', 'b'], ['a']),
+        ('?(a|@(!(b)))', '?(a|!(b))', ['a', 'c'], ['b']),
+    ]
+)
+def test_promoted_group_reduction_fnmatch(pattern, plain, matches, excludes):
+    """A group that is promoted to another type must keep its meaning when it is reduced into its parent."""
+
+    flags = fnmatch.EXTMATCH | fnmatch.FORCEUNIX
+
+    for name in matches:
+        assert fnmatch.fnmatch(name, pattern, flags=flags), (pattern, name)
+        assert fnmatch.fnmatch(name, plain, flags=flags), (plain, name)
+    for name in excludes:
+        assert not fnmatch.fnmatch(name, pattern, flags=flags), (pattern, name)
+        assert not fnmatch.fnmatch(name, plain, flags=flags), (plain, name)
+
+
+def test_promoted_group_reduction_empty_fnmatch():
+    """A promoted optional or star group still matches nothing when reduced into its parent."""
+
+    flags = fnmatch.EXTMATCH | fnmatch.FORCEUNIX
+
+    for pattern in ('@(a|@(?(b)))', '@(a|@(*(b)))', '?(a|@(*(b)))'):
+        assert fnmatch.fnmatch('', pattern, flags=flags), pattern
+
+
+class NoTruthIterable:
+    """Model collections such as `numpy` arrays without importing `numpy`."""
+
+    def __init__(self, names):
+        """Store the filenames to iterate over."""
+
+        self.names = names
+
+    def __iter__(self):
+        """Iterate over filenames without testing the collection's truth value."""
+
+        return iter(self.names)
+
+    def __bool__(self):
+        """Reject truth testing, as array collections do."""
+
+        raise ValueError('The truth value of this collection is ambiguous')
+
+
+@pytest.mark.parametrize('precompiled', [False, True], ids=['direct', 'compiled'])
+@pytest.mark.parametrize('names, expected', [
+    ([], []),
+    (['keep.txt', 'skip.txt', 'readme.md'], ['keep.txt'])
+], ids=['empty', 'nonempty'])
+def test_filter_iterable_without_truth_value(precompiled, names, expected):
+    """Filter names and exclusions using iteration alone."""
+
+    values = NoTruthIterable(names)
+    if precompiled:
+        actual = fnmatch.compile('*.txt', exclude='skip.txt').filter(values)
+    else:
+        actual = fnmatch.filter(values, '*.txt', exclude='skip.txt')
+    assert actual == expected
+
+
+# What Bash matches against an empty path
+EMPTY_PATH_CASES = [
+    ('*', True),
+    ('**', True),
+    ('***', True),
+    ('*****', True),
+    ('', True),
+    ('*(a)', True),
+    ('?(a)', True),
+    ('@(a|)', True),
+    ('@(|a)', True),
+    ('!(a)', True),
+    ('!(*)', False),
+    ('*(a|b)', True),
+    ('?(a)?(b)', True),
+    ('*(*)', True),
+    ('?(*)', True),
+    ('+(?(a))', True),
+    ('@(?(a))', True),
+    ('*?(a)', True),
+    ('*(a)*', True),
+    ('!(a*)', True),
+    ('!(?*)', True),
+    ('!(*a)', True),
+    ('!(*|a)', False),
+    ('!(+(a))', True),
+    ('!(*(a))', False),
+    ('!(?(a))', False),
+    ('@(*)', True),
+    ('+(*)', True),
+    ('@(a|*)', True),
+    ('+(a|*)', True),
+    ('@(*|a)', True),
+    ('@(@(*))', True),
+    ('@(*)*', True),
+    ('!(*)*', False),
+    ('!(a)*', True),
+    ('?', False),
+    ('+(a)', False),
+    ('@(a)', False),
+    ('*.py', False),
+    ('a*', False),
+    ('*a', False),
+    ('?(a)b', False),
+    ('[ab]', False),
+    ('*[ab]', False),
+    ('[!a]*', False),
+    ('.*', False),
+    ('*.', False),
+    ('*(.)', True),
+    # Inverse groups inside other groups
+    ('@(!(a))', True),
+    ('@(!(a)|b)', True),
+    ('@(b|!(a))', True),
+    ('+(!(a))', True),
+    ('@(@(!(a)))', True),
+    ('@(!(a)!(b))', True),
+    ('@(!(a)?(x))', True),
+    ('@(!(a*))', True),
+    ('@(!(?))', True),
+    ('@(!(+(a)))', True),
+    ('@(!(a))*', True),
+    ('@(!(*))', False),
+    ('@(!(a|))', False),
+    ('@(!(*(a)))', False),
+    ('!(+(!(a)))', False),
+    ('!(@(!(a)))', False),
+    ('!(@(!(a)!(b)))', False),
+    ('!(!(!()|))', True),
+    ('!(!(!(!()|)))', False),
+    ('!(!(!()|)|!(!()|))', True),
+]
+
+
+@pytest.mark.parametrize(('pattern', 'expected'), EMPTY_PATH_CASES)
+@pytest.mark.parametrize('as_bytes', [False, True])
+@pytest.mark.parametrize('dotmatch', [False, True])
+def test_empty_path(pattern, expected, as_bytes, dotmatch):
+    """An empty path matches a pattern the way it does for Bash and Python's `fnmatch`."""
+
+    flags = fnmatch.EXTMATCH
+    if dotmatch:
+        flags |= fnmatch.DOTMATCH
+    path = ''
+    if as_bytes:
+        pattern, path = pattern.encode(), path.encode()
+
+    assert fnmatch.fnmatch(path, pattern, flags=flags) is expected
+    assert (path in fnmatch.filter([path], pattern, flags=flags)) is expected
+    regex = fnmatch.translate(pattern, flags=flags | fnmatch.CAPTURE)[0][0]
+    assert bool(re.match(regex, path)) is expected
+
+
+@pytest.mark.parametrize('pattern', ['*', '**', '*****', '', '?', 'a*', '*a', '[a]*'])
+def test_empty_path_like_python_fnmatch(pattern):
+    """An empty path matches a pattern like it does for the `fnmatch` of Python."""
+
+    import fnmatch as python_fnmatch
+
+    assert fnmatch.fnmatch('', pattern) is python_fnmatch.fnmatchcase('', pattern)
+
+
+# Pattern, path, flags, and whether it matches a POSIX path and a Windows path
+PATHLIB_CASES = [
+    ('file.txt', 'file.txt', 0, True, True),
+    ('*.txt', 'file.txt', 0, True, True),
+    ('*.md', 'file.txt', 0, False, False),
+    # A file name has no concept of directories, so wildcards cross separators
+    ('*.txt', 'some/path/file.txt', 0, True, True),
+    ('some?path*', 'some/path/file.txt', 0, True, True),
+    # The separators are those of the object's string form
+    ('some/path/*', 'some/path/file.txt', fnmatch.FORCEUNIX, True, False),
+    (R'some\\path\\*', 'some/path/file.txt', fnmatch.FORCEUNIX, False, True),
+    ('some/path/*', 'some/path/file.txt', fnmatch.FORCEWIN, True, True),
+    # The type of the object does not affect case sensitivity
+    ('*.TXT', 'file.txt', fnmatch.FORCEUNIX, False, False),
+    ('*.TXT', 'file.txt', fnmatch.FORCEWIN, True, True),
+    # Only a dot at the very start of the file name is special
+    ('*', '.hidden', 0, False, False),
+    ('*', '.hidden', fnmatch.DOTMATCH, True, True),
+    ('*', 'some/.hidden', 0, True, True),
+    # An empty `pathlib` object has the string form of `.`
+    ('*', '', 0, False, False),
+    ('.', '', 0, True, True)
+]
+
+
+@pytest.mark.parametrize(('pattern', 'path', 'flags', 'posix', 'windows'), PATHLIB_CASES)
+@pytest.mark.parametrize('cls', [pathlib.PurePosixPath, pathlib.PureWindowsPath])
+def test_pathlib(pattern, path, flags, posix, windows, cls):
+    """A `pathlib` object is matched and filtered the same as its string form."""
+
+    filename = cls(path)
+    expected = posix if cls is pathlib.PurePosixPath else windows
+    matcher = fnmatch.compile(pattern, flags=flags)
+
+    assert fnmatch.fnmatch(str(filename), pattern, flags=flags) is expected
+    assert fnmatch.fnmatch(filename, pattern, flags=flags) is expected
+    assert matcher.match(filename) is expected
+    assert fnmatch.filter([filename], pattern, flags=flags) == ([filename] if expected else [])
+    assert matcher.filter([filename]) == ([filename] if expected else [])
+
+
+@pytest.mark.parametrize('precompiled', [False, True], ids=['direct', 'compiled'])
+@pytest.mark.parametrize('cls', [pathlib.Path, pathlib.PurePath, pathlib.PurePosixPath, pathlib.PureWindowsPath])
+def test_pathlib_filter_returns_original_objects(precompiled, cls):
+    """Filtering returns the objects that were given, not their string forms."""
+
+    names = [cls('keep.txt'), 'also.txt', cls('skip.txt'), cls('readme.md')]
+    if precompiled:
+        actual = fnmatch.compile('*.txt', exclude='skip.*').filter(names)
+    else:
+        actual = fnmatch.filter(names, '*.txt', exclude='skip.*')
+
+    assert len(actual) == 2
+    assert actual[0] is names[0]
+    assert actual[1] is names[1]
+
+
+@pytest.mark.parametrize(
+    ('patterns', 'flags', 'exclude'),
+    [
+        (['*.txt', '*.md'], 0, 'skip*'),
+        (['*.txt', '*.md', '!skip*'], fnmatch.NEGATE, None),
+        ('*.txt|*.md|!skip*', fnmatch.NEGATE | fnmatch.SPLIT, None),
+        ('{keep,read}*', fnmatch.BRACE, None),
+        ('!skip*', fnmatch.NEGATE | fnmatch.NEGATEALL, None),
+        ('@(keep|read)*', fnmatch.EXTMATCH, None)
+    ]
+)
+def test_pathlib_pattern_features(patterns, flags, exclude):
+    """Pattern features and exclusions apply to `pathlib` objects."""
+
+    keep = [pathlib.PurePath('keep.txt'), pathlib.PurePath('readme.md')]
+    skip = pathlib.PurePath('skip.txt')
+
+    for filename in keep:
+        assert fnmatch.fnmatch(filename, patterns, flags=flags, exclude=exclude)
+    assert not fnmatch.fnmatch(skip, patterns, flags=flags, exclude=exclude)
+    assert fnmatch.filter([*keep, skip], patterns, flags=flags, exclude=exclude) == keep
+
+
+@pytest.mark.parametrize('exists', [False, True], ids=['missing', 'directory'])
+def test_pathlib_file_system_not_consulted(tmp_path, exists):
+    """A `pathlib` object is only a file name, whether or not it exists or is a directory."""
+
+    filename = tmp_path / 'folder'
+    if exists:
+        filename.mkdir()
+
+    assert fnmatch.fnmatch(filename, '*folder')
+    # No trailing separator is added to a directory
+    assert not fnmatch.fnmatch(filename, R'*folder[/\\]')
+
+
+def test_pathlib_bytes_pattern():
+    """A `pathlib` object is a Unicode file name, so it cannot be used with a bytes pattern."""
+
+    filename = pathlib.PurePath('file.txt')
+
+    with pytest.raises(TypeError):
+        fnmatch.fnmatch(filename, b'*.txt')
+
+    with pytest.raises(TypeError):
+        fnmatch.filter([filename], b'*.txt')
+
+    with pytest.raises(TypeError):
+        fnmatch.compile(b'*.txt').match(filename)
+
+    with pytest.raises(TypeError):
+        fnmatch.compile(b'*.txt').filter([filename])

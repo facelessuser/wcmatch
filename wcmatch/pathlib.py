@@ -10,7 +10,7 @@ from typing import Iterable, Any, Sequence
 
 __all__ = (
     "CASE", "IGNORECASE", "RAWCHARS", "DOTGLOB", "DOTMATCH",
-    "EXTGLOB", "EXTMATCH", "NEGATE", "MINUSNEGATE", "BRACE",
+    "EXTGLOB", "EXTMATCH", "GLOBSTAR", "NEGATE", "MINUSNEGATE", "BRACE", "SPLIT",
     "REALPATH", "FOLLOW", "MATCHBASE", "NEGATEALL", "NODIR", "NOUNIQUE",
     "NODOTDIR", "SCANDOTDIR", "GLOBSTARLONG", "NUMRANGE",
     "C", "I", "R", "D", "E", "G", "N", "B", "M", "P", "L", "S", "X", "O", "A", "Q", "Z", "SD", "GL", "ZN",
@@ -78,7 +78,7 @@ class PurePath(pathlib.PurePath):
 
     __slots__ = ()
 
-    def __new__(cls, *args: str) -> 'PurePath':
+    def __new__(cls, *args: str | os.PathLike[str]) -> 'PurePath':
         """New."""
 
         if cls is PurePath:
@@ -178,7 +178,7 @@ class Path(pathlib.Path):
 
     __slots__ = ()
 
-    def __new__(cls, *args: str, **kwargs: Any) -> 'Path':
+    def __new__(cls, *args: str | os.PathLike[str], **kwargs: Any) -> 'Path':
         """New."""
 
         win_host = os.name == 'nt'
@@ -205,7 +205,8 @@ class Path(pathlib.Path):
         """
         Search the file system.
 
-        `GLOBSTAR` is enabled by default in order match the default behavior of `pathlib`.
+        `GLOBSTAR` is not enabled by default. Pass the `GLOBSTAR` flag if `**` should match
+        across directories, just like when using `glob` directly.
 
         """
 
@@ -237,7 +238,8 @@ class Path(pathlib.Path):
         This uses the same recursive logic that the default `pathlib` object uses.
         Folders and files are essentially matched from right to left.
 
-        `GLOBSTAR` is enabled by default in order match the default behavior of `pathlib`.
+        `GLOBSTAR` is not enabled by default. Pass the `GLOBSTAR` flag if `**` should match
+        across directories, just like when using `glob` directly.
 
         """
 

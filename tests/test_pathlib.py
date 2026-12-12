@@ -3,6 +3,7 @@ import contextlib
 import pytest
 import unittest
 import os
+import tempfile
 from wcmatch import pathlib, glob, _wcparse
 import pathlib as pypathlib
 import pickle
@@ -138,6 +139,26 @@ class TestGlob(unittest.TestCase):
         results = list(p.rglob('markdown/*.md'))
         self.assertTrue(len(results))
         self.assertTrue(all(file.suffix == '.md' for file in results))
+
+    def test_default_globstar_disabled(self):
+        """`glob` and `rglob` do not enable `GLOBSTAR` by default, so `**` stays within one directory."""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = pathlib.Path(tmp)
+            (base / 'nested').mkdir()
+            (base / 'nested' / 'file.txt').touch()
+
+            self.assertEqual(list(base.glob('**')), [base / 'nested'])
+            self.assertEqual(list(base.glob('**/file.txt')), [base / 'nested' / 'file.txt'])
+            self.assertEqual(
+                list(base.glob('**', flags=pathlib.GLOBSTAR)), [base / 'nested', base / 'nested' / 'file.txt']
+            )
+            self.assertEqual(list(base.glob('**/file.txt', flags=pathlib.GLOBSTAR)), [base / 'nested' / 'file.txt'])
+
+            self.assertEqual(list(base.rglob('**')), [base / 'nested', base / 'nested' / 'file.txt'])
+            self.assertEqual(
+                list(base.rglob('**', flags=pathlib.GLOBSTAR)), [base / 'nested', base / 'nested' / 'file.txt']
+            )
 
     def test_integrity(self):
         """Test glob integrity, or better put, test the path structure comes out sane."""
@@ -308,6 +329,42 @@ class TestPathlibMatch(TestPathlibGlobmatch):
         """Run the command."""
 
         assert path.match(pattern, flags=flags) == goal, "Expression did not evaluate as %s" % goal
+
+    @pytest.mark.parametrize('path_type', [pathlib.PurePosixPath, pathlib.PureWindowsPath])
+    @pytest.mark.parametrize('pattern', ['?(a)', '*(a)'])
+    def test_optional_filename(self, path_type, pattern):
+        """The implicit globstar must leave the final filename for the optional group."""
+
+        for name in ['a', 'sub/a', 'sub/deep/a']:
+            assert path_type(name).match(pattern, flags=pathlib.EXTMATCH)
+        for name in ['b', 'sub/b', 'sub/deep/b']:
+            assert not path_type(name).match(pattern, flags=pathlib.EXTMATCH)
+
+
+@pytest.mark.parametrize(
+    'pattern,filename,flags,expected',
+    [
+        # `match` matches what `rglob` returns, which does not include dot files without `DOTGLOB`
+        ('**', 'a/b', pathlib.GLOBSTAR, True),
+        ('**', 'a/.b', pathlib.GLOBSTAR, False),
+        ('**', 'a/.b/c', pathlib.GLOBSTAR, False),
+        ('**', 'a/.b/c', pathlib.GLOBSTAR | pathlib.DOTGLOB, True),
+        ('**/x', 'a/b/x', pathlib.GLOBSTAR, True),
+        ('**/x', 'a/.b/x', pathlib.GLOBSTAR, False),
+        ('**/x', 'a/.b/x', pathlib.GLOBSTAR | pathlib.DOTGLOB, True),
+        ('**/*', 'a/b/x', pathlib.GLOBSTAR, True),
+        ('**/*', 'a/.b/x', pathlib.GLOBSTAR, False),
+        ('***/x', 'a/b/x', pathlib.GLOBSTARLONG, True),
+        ('***/x', 'a/.b/x', pathlib.GLOBSTARLONG, False),
+        ('***/x', 'a/.b/x', pathlib.GLOBSTARLONG | pathlib.DOTGLOB, True),
+    ]
+)
+def test_match_leading_globstar_dot_files(pattern, filename, flags, expected):
+    """A pattern that starts with a globstar should not stack another on top of it and match dot files."""
+
+    assert pathlib.PurePosixPath(filename).match(pattern, flags=flags) is expected
+    # The same pattern with `globmatch` which does not have an implicit globstar
+    assert pathlib.PurePosixPath(filename).globmatch(pattern, flags=flags) is expected
 
 
 class TestRealpath(unittest.TestCase):
@@ -571,7 +628,12 @@ class TestPathlibSymlink(unittest.TestCase):
         result = pathlib.Path(self.tempdir).rglob('***/a.txt', flags=flags)
         self.assertSequencesEqual_noorder(expected, result)
 
+        # The implicit globstar of `rglob` is a `***` here and collapses with the pattern's `**`
         result = pathlib.Path(self.tempdir).rglob('**/a.txt', flags=flags)
+        self.assertSequencesEqual_noorder(expected, result)
+
+        # Without `FOLLOW`, the implicit globstar is just `**`, so the symlink is not traversed
+        result = pathlib.Path(self.tempdir).rglob('**/a.txt', flags=pathlib.GL)
         self.assertSequencesEqual_noorder(expected[:2], result)
 
     def test_rglob_globstarlong_symlink(self):
@@ -609,3 +671,20 @@ class TestPathlibSymlink(unittest.TestCase):
 
         flags = pathlib.GL | pathlib.L | pathlib.P
         self.assertTrue(pathlib.Path(self.tempdir + '/sym1/a.txt').match('a.txt', flags=flags))
+
+    def test_match_leading_globstarlong_symlink_real_path(self):
+        """Test `match` agrees with `rglob` when the pattern starts with `***` or `**`, `GLOBSTARLONG` and `FOLLOW`."""
+
+        flags = pathlib.GL | pathlib.L | pathlib.P
+        # The implicit globstar is a `***` and collapses with the pattern's, so both traverse the symlink,
+        # like `rglob` in `test_rglob_leading_globstarlong_symlink`.
+        self.assertTrue(pathlib.Path(self.tempdir + '/sym1/a.txt').match('***/a.txt', flags=flags))
+        self.assertTrue(pathlib.Path(self.tempdir + '/sym1/a.txt').match('**/a.txt', flags=flags))
+        self.assertTrue(pathlib.Path(self.tempdir + '/subfolder/a.txt').match('**/a.txt', flags=flags))
+        # Consecutive globstars at the start of the pattern collapse to the one that traverses symlinks, in any order
+        self.assertTrue(pathlib.Path(self.tempdir + '/sym1/a.txt').match('**/***/a.txt', flags=flags))
+        self.assertTrue(pathlib.Path(self.tempdir + '/sym1/a.txt').match('***/**/a.txt', flags=flags))
+        # Without `FOLLOW`, the implicit globstar is just `**`, so an explicit `**` does not traverse the symlink
+        flags = pathlib.GL | pathlib.P
+        self.assertFalse(pathlib.Path(self.tempdir + '/sym1/a.txt').match('**/a.txt', flags=flags))
+        self.assertTrue(pathlib.Path(self.tempdir + '/sym1/a.txt').match('***/a.txt', flags=flags))

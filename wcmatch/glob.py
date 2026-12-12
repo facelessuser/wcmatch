@@ -6,6 +6,7 @@ A custom implementation of `glob`.
 """
 from __future__ import annotations
 import os
+import stat
 import sys
 import re
 import functools
@@ -15,11 +16,11 @@ import copyreg
 from . import _wcparse
 from . import _wcmatch
 from . import util
-from typing import Iterator, Iterable, AnyStr, Generic, Pattern, Callable, Any, Sequence
+from typing import Iterator, Iterable, AnyStr, Generic, Pattern, Callable, Any, Sequence, cast, overload
 
 __all__ = (
     "CASE", "IGNORECASE", "RAWCHARS", "DOTGLOB", "DOTMATCH",
-    "EXTGLOB", "EXTMATCH", "GLOBSTAR", "NEGATE", "MINUSNEGATE", "BRACE", "NOUNIQUE",
+    "EXTGLOB", "EXTMATCH", "GLOBSTAR", "NEGATE", "MINUSNEGATE", "BRACE", "SPLIT", "NOUNIQUE",
     "REALPATH", "FOLLOW", "MATCHBASE", "MARK", "NEGATEALL", "NODIR", "FORCEWIN", "FORCEUNIX", "GLOBTILDE",
     "NODOTDIR", "SCANDOTDIR", "SUPPORT_DIR_FD", "GLOBSTARLONG", "NUMRANGE", "CAPTURE",
     "C", "I", "R", "D", "E", "G", "N", "M", "B", "P", "L", "S", "X", 'K', "O", "A", "W", "U", "T", "Q", "Z", "SD", "GL",
@@ -187,6 +188,7 @@ class _GlobSplit(Generic[AnyStr]):
             flags ^= NEGATE
         self.flags = flags
         self.extend = bool(flags & EXTMATCH)
+        self.case_sensitive = _wcparse.get_case(self.flags)  # type: bool
         if not self.unix:
             self.win_drive_detect = True
             self.bslash_abort = True
@@ -306,11 +308,16 @@ class _GlobSplit(Generic[AnyStr]):
         globstarlong = self.globstarlong and value in (b'***', '***')
         globstar = globstarlong or (self.globstar and value in (b'**', '**'))
         magic = self.is_magic(value)
-        if magic:
+        # `.` and `..` are never subject to case and are resolved as literal directories,
+        # so they must stay plain strings even when matching case insensitively.
+        if magic or (not self.case_sensitive and value not in (b'.', b'..', '.', '..')):
             v = _wcparse._compile(value, self.flags)  # type: Pattern[AnyStr] | AnyStr
         else:
             v = value
         if globstar and l and l[-1].is_globstar:
+            # Either `globstar` can consume zero directories, so keep symlink traversal
+            # if any member of the collapsed run permits it.
+            globstarlong = globstarlong or l[-1].is_globstarlong
             l[-1] = _GlobPart(v, magic, globstar, globstarlong, dir_only, False)
         else:
             l.append(_GlobPart(v, magic, globstar, globstarlong, dir_only, False))
@@ -390,16 +397,23 @@ class _GlobSplit(Generic[AnyStr]):
             )
 
         if (
-            (self.extmatchbase and not parts[0].is_drive and not parts[0].is_globstar) or
-            (self.matchbase and len(parts) == 1 and not parts[0].dir_only)
+            (self.extmatchbase and not parts[0].is_drive) or
+            # Consecutive globstars collapse to one part, but a pattern with a slash in it is not a base name
+            (self.matchbase and len(parts) == 1 and not parts[0].dir_only and not split_index)
         ):
-            if self.globstarlong and self.follow:
-                gstar = b'***' if is_bytes else '***'  # type: Any
-                is_globstarlong = True
+            is_globstarlong = self.globstarlong and self.follow
+            if parts[0].is_globstar:
+                # Consecutive `globstar`s collapse to one, and the one that traverses symlinks wins (`***/**` is `***`).
+                # The pattern's `globstar` already matches anything the implicit one would, so there is no need to
+                # stack them, but it must traverse symlinks if the implicit one does.
+                if is_globstarlong and not parts[0].is_globstarlong:
+                    parts[0] = parts[0]._replace(is_globstarlong=True)
             else:
-                gstar = b'**' if is_bytes else '**'
-                is_globstarlong = False
-            parts.insert(0, _GlobPart(gstar, True, True, is_globstarlong, True, False))
+                if is_globstarlong:
+                    gstar = b'***' if is_bytes else '***'  # type: Any
+                else:
+                    gstar = b'**' if is_bytes else '**'
+                parts.insert(0, _GlobPart(gstar, True, True, is_globstarlong, True, False))
 
         if self.no_abs and parts and parts[0].is_drive:
             raise ValueError('The pattern must be a relative path pattern')
@@ -429,6 +443,7 @@ class Glob(Generic[AnyStr]):
             flags = _wcparse.no_negate_flags(flags)
 
         self.pattern = []  # type: list[list[_GlobPart]]
+        self.root_ok = False
 
         if not isinstance(pattern, (str, bytes)) and not pattern:
             return
@@ -437,6 +452,8 @@ class Glob(Generic[AnyStr]):
         self.seen = set()  # type: set[AnyStr]
         self.dir_fd = dir_fd if SUPPORT_DIR_FD else None  # type: int | None
         self.nounique = bool(flags & NOUNIQUE)  # type: bool
+        # Whether returned paths must be recorded in order to filter out duplicates.
+        self.filter_unique = not self.nounique  # type: bool
         self.mark = bool(flags & MARK)  # type: bool
         # Only scan for `.` and `..` if it is specifically requested.
         self.scandotdir = bool(flags & SCANDOTDIR)  # type: bool
@@ -489,13 +506,18 @@ class Glob(Generic[AnyStr]):
             self.re_pathlib_norm = _RE_WIN_PATHLIB_DOT_NORM[ptype]
             self.re_no_dir = _wcparse.RE_WIN_NO_DIR[ptype]
 
+        self.ptype = ptype  # type: int
         temp = os.fspath(root_dir) if root_dir is not None else self.current
         if not isinstance(temp, bytes if ptype else str):
             raise TypeError(
                 f'Pattern and root_dir should be of the same type, not {type(pats[0])} and {type(temp)}'
             )
 
-        self.root_dir = temp  # type: AnyStr
+        self.root_dir = temp or self.current  # type: AnyStr
+        try:
+            self.root_ok = stat.S_ISDIR(os.stat(self.root_dir, dir_fd=self.dir_fd).st_mode)
+        except (OSError, ValueError):
+            pass
         self.current_limit = self.limit
         self._expanded_patterns = 0
         self._parse_patterns(pats)
@@ -556,16 +578,37 @@ class Glob(Generic[AnyStr]):
         if self.nodir and not force_negate:
             self.npatterns.append(self.re_no_dir)
 
-        # A single positive pattern will not find multiples of the same file
-        # disable unique mode so that we won't waste time or memory computing unique returns.
+        # A single positive pattern usually won't find multiples of the same file. In that case,
+        # don't filter duplicates so that we won't waste time or memory computing unique returns.
         if (
             not force_negate and
             len(self.pattern) <= 1 and
-            not self.flags & NODOTDIR and
-            not self.nounique and
-            not (self.pathlib and self.scandotdir)
+            not any(self._can_repeat(parts) for parts in self.pattern)
         ):
-            self.nounique = True
+            self.filter_unique = False
+
+    def _can_repeat(self, parts: list[_GlobPart]) -> bool:
+        """
+        Check whether a single pattern could return the same path more than once.
+
+        A pattern finds each match only once, so this only happens when two different matches are written the same way.
+        """
+
+        # `**/a/**` can match a directory `a/a` both with the last `globstar` (`a/a`) and as a directory followed by
+        # nothing (`a/a/`). These are the same if directories get a trailing separator, or `pathlib` removes it.
+        if (
+            parts and
+            parts[-1].is_globstar and
+            (parts[-1].dir_only or self.mark or self.pathlib) and
+            any(part.is_globstar for part in parts[:-1])
+        ):
+            return True
+
+        # `pathlib` removes `.` directories, so paths that only differ by them are the same.
+        return self.pathlib and (
+            self.scandotdir or
+            any(not part.is_globstar and bool(self._get_matcher(part.pattern)(self.current)) for part in parts)
+        )
 
     def _is_hidden(self, name: AnyStr) -> bool:
         """Check if is file hidden."""
@@ -604,20 +647,14 @@ class Glob(Generic[AnyStr]):
     def _match_literal(self, a: AnyStr, b: AnyStr | None = None) -> bool:
         """Match two names."""
 
-        return a.lower() == b if not self.case_sensitive else a == b
+        return a == b
 
-    def _get_matcher(self, target: AnyStr | Pattern[AnyStr] | None) -> Callable[..., Any] | None:
-        """Get deep match."""
+    def _get_matcher(self, target: AnyStr | Pattern[AnyStr]) -> Callable[..., Any]:
+        """Get the matcher for a pattern part."""
 
-        if target is None:
-            matcher = None  # type: Callable[..., Any] | None
-        elif isinstance(target, (str, bytes)):
+        if isinstance(target, (str, bytes)):
             # Plain text match
-            if not self.case_sensitive:
-                match = target.lower()
-            else:
-                match = target
-            matcher = functools.partial(self._match_literal, b=match)
+            matcher = functools.partial(self._match_literal, b=target)  # type: Callable[..., Any]
         else:
             # File match pattern
             matcher = target.match
@@ -626,7 +663,7 @@ class Glob(Generic[AnyStr]):
     def _lexists(self, path: AnyStr) -> bool:
         """Check if file exists."""
 
-        if not self.dir_fd:
+        if self.dir_fd is None:
             return os.path.lexists(self._prepend_base(path))
         try:
             os.lstat(self._prepend_base(path), dir_fd=self.dir_fd)
@@ -643,7 +680,7 @@ class Glob(Generic[AnyStr]):
         else:
             return os.path.join(self.root_dir, path)
 
-    def _iter(self, curdir: AnyStr | None, dir_only: bool, deep: bool) -> Iterator[tuple[AnyStr, bool, bool, bool]]:
+    def _iter(self, curdir: AnyStr | None, dir_only: bool) -> Iterator[tuple[AnyStr, bool, bool, bool]]:
         """Iterate the directory."""
 
         try:
@@ -659,23 +696,26 @@ class Glob(Generic[AnyStr]):
             else:
                 scandir = os.path.join(self.root_dir, curdir) if curdir else self.root_dir
 
-            # Python will never return . or .., so fake it.
-            for special in self.specials:
-                yield special, True, True, False
-
             try:
                 with os.scandir(scandir) as scan:
+                    # Python never returns . or ..; add them only after opening the directory.
+                    for special in self.specials:
+                        yield special, True, True, False
+
                     for f in scan:
                         try:
-                            hidden = self._is_hidden(f.name)  # type: ignore[arg-type]
+                            # Scanning a file descriptor returns string names, even for byte patterns.
+                            name: AnyStr = os.fsencode(f.name) if self.ptype else f.name  # type: ignore[assignment]
+                            hidden = self._is_hidden(name)
                             is_dir = f.is_dir()
                             if is_dir:
-                                is_link = f.is_symlink()
+                                # Junctions are treated the same as symlinks.
+                                is_link = f.is_symlink() or (util.SUPPORT_JUNCTION and util.is_junction_entry(f))
                             else:
                                 # We don't care if a file is a link
                                 is_link = False
                             if (not dir_only or is_dir):
-                                yield f.name, is_dir, hidden, is_link  # type: ignore[misc]
+                                yield name, is_dir, hidden, is_link
                         except OSError:  # pragma: no cover # noqa: PERF203
                             pass
             finally:
@@ -688,27 +728,78 @@ class Glob(Generic[AnyStr]):
     def _glob_dir(
         self,
         curdir: AnyStr,
-        matcher: Callable[..., Any] | None,
-        dir_only: bool = False,
-        deep: bool = False,
-        globstar_follow: bool = False
+        matcher: Callable[..., Any],
+        dir_only: bool = False
     ) -> Iterator[tuple[AnyStr, bool]]:
-        """Recursive directory glob."""
+        """Match the entries of a directory."""
 
-        files = list(self._iter(curdir, dir_only, deep))
+        files = list(self._iter(curdir, dir_only))
+        for file, is_dir, _hidden, _is_link in files:
+            if matcher(file):
+                yield os.path.join(curdir, file), is_dir
+
+    def _walk_globstar(
+        self,
+        curdir: AnyStr,
+        states: dict[int, int],
+        parts: list[_GlobPart],
+        matchers: list[Callable[..., Any]]
+    ) -> Iterator[tuple[AnyStr, bool]]:
+        """
+        Recursively match a directory against a pattern containing `globstar`.
+
+        `states` maps the index of each pattern part that the directory's entries can be matched against to the number
+        of ways the pattern can arrive there. At the index of a `globstar`, an entry can be consumed by the `globstar`
+        or, as `globstar` can match nothing, be matched by the part that follows it.
+        """
+
+        last = len(parts) - 1
+        # Only the last part can match a file, so if it requires a directory, files can be ignored.
+        files = list(self._iter(curdir, parts[last].dir_only))
         for file, is_dir, hidden, is_link in files:
-            if file in self.specials:
-                if matcher is not None and matcher(file):
-                    yield os.path.join(curdir, file), True
+            matched = 0  # Ways the entry matches the whole pattern.
+            matched_dir = 0  # Ways the entry matches as a directory followed by a `globstar` that matches nothing.
+            following = {}  # type: dict[int, int]
+
+            for index, ways in states.items():
+                part = parts[index]
+                if part.is_globstar:
+                    # `globstar` never consumes hidden files, which includes `.` and `..`.
+                    if not hidden:
+                        if index == last and (is_dir or not part.dir_only):
+                            matched += ways
+                        if is_dir and (not is_link or self.follow_links or part.is_globstarlong):
+                            following[index] = following.get(index, 0) + ways
+                    if index == last:
+                        continue
+                    index += 1
+                    part = parts[index]
+
+                if (part.dir_only and not is_dir) or not matchers[index](file):
+                    continue
+
+                if index == last:
+                    matched += ways
+                else:
+                    following[index + 1] = following.get(index + 1, 0) + ways
+                    if index + 1 == last and parts[last].is_globstar:
+                        matched_dir += ways
+
+            if not (matched or matched_dir or following):
                 continue
 
             path = os.path.join(curdir, file)
-            if (matcher is None and not hidden) or (matcher and matcher(file)):
-                yield path, is_dir
 
-            follow = not is_link or self.follow_links or globstar_follow
-            if deep and not hidden and is_dir and follow:
-                yield from self._glob_dir(path, matcher, dir_only, deep, globstar_follow)
+            # Return a result for every way it matches only if duplicates are wanted.
+            if matched:
+                for _ in range(matched if self.nounique else 1):
+                    yield path, is_dir
+            if matched_dir:
+                for _ in range(matched_dir if self.nounique else 1):
+                    yield os.path.join(path, self.empty), True
+
+            if following:
+                yield from self._walk_globstar(path, following, parts, matchers)
 
     def _glob(self, curdir: AnyStr, part: _GlobPart, rest: list[_GlobPart]) -> Iterator[tuple[AnyStr, bool]]:
         """
@@ -724,35 +815,16 @@ class Glob(Generic[AnyStr]):
         - `globstar` `**`.
         """
 
-        is_magic = part.is_magic
         dir_only = part.dir_only
         target = part.pattern
-        is_globstar = part.is_globstar
-        is_globstarlong = part.is_globstarlong
 
-        if is_magic and is_globstar:
+        if part.is_magic and part.is_globstar:
             # Glob star directory `**`.
 
-            # Acquire the pattern after the `globstars` if available.
-            # If not, mark that the `globstar` is the end.
-            this = rest.pop(0) if rest else None
-            globstar_end = this is None
-            if this:
-                dir_only = this.dir_only
-                target = this.pattern
-
-            if globstar_end:
-                target = None
-
-            # We match `**/next` during a deep glob, so what ever comes back,
-            # we will send back through `_glob` with pattern after `next` (`**/next/after`).
-            # So grab `after` if available.
-            this = rest.pop(0) if rest else None
-
-            # Deep searching is the unique case where we
-            # might feed in a `None` for the next pattern to match.
-            # Deep glob will account for this.
-            matcher = self._get_matcher(target)
+            # Searching for the rest of the pattern separately from each directory a `globstar` reaches would search
+            # the same directories over and over, so the `globstar` and everything after it are matched in one walk.
+            parts = [part, *rest]
+            matchers = [self._get_matcher(p.pattern) for p in parts]
 
             # If our pattern ends with `curdir/**`, but does not start with `**` it matches zero or more,
             # so it should return `curdir/`, signifying `curdir` + no match.
@@ -760,15 +832,11 @@ class Glob(Generic[AnyStr]):
             # return already, so this isn't needed in that case.
             # There is one quirk though with Bash, if `curdir` had magic before `**`, Bash
             # omits the trailing `/`. We don't worry about that.
-            if globstar_end and curdir:
+            if not rest and curdir:
                 yield os.path.join(curdir, self.empty), True
 
             # Search
-            for path, is_dir in self._glob_dir(curdir, matcher, dir_only, deep=True, globstar_follow=is_globstarlong):
-                if this:
-                    yield from self._glob(path, this, rest[:])
-                else:
-                    yield path, is_dir
+            yield from self._walk_globstar(curdir, {0: 1}, parts, matchers)
 
         elif not dir_only:
             # Files: no need to recursively search at this point as we are done.
@@ -799,9 +867,9 @@ class Glob(Generic[AnyStr]):
         if not self.is_abs_pattern and not self._is_parent(curdir) and not self._is_this(curdir):
             results = []
             matcher = self._get_matcher(curdir)
-            files = list(self._iter(None, dir_only, False))
+            files = list(self._iter(None, dir_only))
             for file, is_dir, _hidden, _is_link in files:
-                if file not in self.specials and (matcher is None or matcher(file)):
+                if file not in self.specials and matcher(file):
                     results.append((file, is_dir))
         else:
             results = [(curdir, True)]
@@ -810,7 +878,7 @@ class Glob(Generic[AnyStr]):
     def _is_unique(self, path: AnyStr) -> bool:
         """Test if path is unique."""
 
-        if self.nounique:
+        if not self.filter_unique:
             return True
 
         unique = False
@@ -844,6 +912,10 @@ class Glob(Generic[AnyStr]):
             dir_only = pattern[-1].dir_only if pattern else False
             self.is_abs_pattern = pattern[0].is_drive if pattern else False
 
+            # A relative pattern can never match anything if the root is not a directory.
+            if not self.root_ok and not self.is_abs_pattern:
+                continue
+
             if pattern:
                 if not pattern[0].is_magic:
                     # Path starts with normal plain text
@@ -858,7 +930,7 @@ class Glob(Generic[AnyStr]):
                     # Make sure case matches, but running case insensitive
                     # on a case sensitive file system may return more than
                     # one starting location.
-                    results = self._get_starting_paths(curdir, dir_only)
+                    results = self._get_starting_paths(curdir, this.dir_only)
                     if not results:
                         continue
 
@@ -936,6 +1008,27 @@ class WcMatcher(_wcmatch.WcMatcher[AnyStr]):
 
         return self._matcher.match(filename, root_dir, dir_fd)
 
+    @overload
+    def filter(
+        self,
+        filenames: Iterable[AnyStr],
+        *,
+        root_dir: AnyStr | os.PathLike[AnyStr] | None = None,
+        dir_fd: int | None = None
+    ) -> list[AnyStr]:
+        ...
+
+    @overload
+    def filter(
+        self,
+        filenames: Iterable[os.PathLike[AnyStr]],
+        *,
+        root_dir: AnyStr | os.PathLike[AnyStr] | None = None,
+        dir_fd: int | None = None
+    ) -> list[os.PathLike[AnyStr]]:
+        ...
+
+    @overload
     def filter(
         self,
         filenames: Iterable[AnyStr | os.PathLike[AnyStr]],
@@ -943,6 +1036,15 @@ class WcMatcher(_wcmatch.WcMatcher[AnyStr]):
         root_dir: AnyStr | os.PathLike[AnyStr] | None = None,
         dir_fd: int | None = None
     ) -> list[AnyStr | os.PathLike[AnyStr]]:
+        ...
+
+    def filter(
+        self,
+        filenames: Iterable[AnyStr | os.PathLike[AnyStr]],
+        *,
+        root_dir: AnyStr | os.PathLike[AnyStr] | None = None,
+        dir_fd: int | None = None
+    ) -> list[AnyStr] | list[os.PathLike[AnyStr]] | list[AnyStr | os.PathLike[AnyStr]]:
         """Match filename."""
 
         return self._matcher.filter(filenames, root_dir, dir_fd)
@@ -1012,6 +1114,35 @@ def globmatch(
     ).match(filename, root_dir, dir_fd)
 
 
+@overload
+def globfilter(
+    filenames: Iterable[AnyStr],
+    patterns: AnyStr | Sequence[AnyStr],
+    *,
+    flags: int = 0,
+    root_dir: AnyStr | os.PathLike[AnyStr] | None = None,
+    dir_fd: int | None = None,
+    limit: int = _wcparse.PATTERN_LIMIT,
+    exclude: AnyStr | Sequence[AnyStr] | None = None
+) -> list[AnyStr]:
+    ...
+
+
+@overload
+def globfilter(
+    filenames: Iterable[os.PathLike[AnyStr]],
+    patterns: AnyStr | Sequence[AnyStr],
+    *,
+    flags: int = 0,
+    root_dir: AnyStr | os.PathLike[AnyStr] | None = None,
+    dir_fd: int | None = None,
+    limit: int = _wcparse.PATTERN_LIMIT,
+    exclude: AnyStr | Sequence[AnyStr] | None = None
+) -> list[os.PathLike[AnyStr]]:
+    ...
+
+
+@overload
 def globfilter(
     filenames: Iterable[AnyStr | os.PathLike[AnyStr]],
     patterns: AnyStr | Sequence[AnyStr],
@@ -1022,6 +1153,19 @@ def globfilter(
     limit: int = _wcparse.PATTERN_LIMIT,
     exclude: AnyStr | Sequence[AnyStr] | None = None
 ) -> list[AnyStr | os.PathLike[AnyStr]]:
+    ...
+
+
+def globfilter(
+    filenames: Iterable[str | bytes | os.PathLike[AnyStr]],
+    patterns: AnyStr | Sequence[AnyStr],
+    *,
+    flags: int = 0,
+    root_dir: AnyStr | os.PathLike[AnyStr] | None = None,
+    dir_fd: int | None = None,
+    limit: int = _wcparse.PATTERN_LIMIT,
+    exclude: AnyStr | Sequence[AnyStr] | None = None
+) -> list[AnyStr] | list[os.PathLike[AnyStr]] | list[AnyStr | os.PathLike[AnyStr]]:
     """Filter names using pattern."""
 
     return _wcparse.compile(
@@ -1029,7 +1173,7 @@ def globfilter(
         _flag_transform(flags),
         limit,
         exclude
-    ).filter(filenames, root_dir, dir_fd)
+    ).filter(cast('Iterable[AnyStr | os.PathLike[AnyStr]]', filenames), root_dir, dir_fd)
 
 
 def escape(pattern: AnyStr, unix: bool | None = None) -> AnyStr:

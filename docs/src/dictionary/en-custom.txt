@@ -43,6 +43,7 @@ centric
 configurability
 deMorgan
 deduping
+deduplicated
 deprecations
 dev
 falsy
@@ -53,7 +54,11 @@ filesystem
 formatter
 glob
 globbing
+globstar
+globstar
+globstars
 initializer
+iterables
 lookahead
 lookaheads
 lookbehinds
@@ -75,7 +80,9 @@ prereleases
 recurse
 recursing
 regex
+reparse
 reparsing
+se
 sharepoint
 sharepoints
 sortable
@@ -92,7 +99,9 @@ symlinks
 syntaxes
 tuple
 un
+unalign
 unclosed
+undecodable
 unfound
 unintuitive
 unoptimized
