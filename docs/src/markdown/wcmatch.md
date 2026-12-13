@@ -20,7 +20,7 @@ interface.
 class WcMatch:
     """Finds files by wildcard."""
 
-    def __init__(self, root_dir=".", file_pattern=None, **kwargs):
+    def __init__(self, root_dir, file_pattern=None, exclude_pattern=None, flags=0, limit=1000, **kwargs):
         """Initialize the directory walker object."""
 ```
 
@@ -31,9 +31,9 @@ is matched, skipped, or when there is an error. There are also hooks where you c
 
 Parameter         | Default       | Description
 ----------------- | ------------- | -----------
-`root_dir`        |               | The root directory to search.
-`file_pattern`    | `#!py ''`     | One or more patterns separated by `|`. You can define exceptions by starting a pattern with `!` (or `-` if [`MINUSNEGATE`](#minusnegate) is set). The default is an empty string, but if an empty string is used, all files will be matched.
-`exclude_pattern` | `#!py ''`     | Zero or more folder exclude patterns separated by `|`. You can define exceptions by starting a pattern with `!` (or `-` if [`MINUSNEGATE`](#minusnegate) is set).
+`root_dir`        |               | The root directory to search. Use `#!py "."` for the current directory.
+`file_pattern`    | `#!py None`   | One or more patterns separated by `|`. You can define exceptions by starting a pattern with `!` (or `-` if [`MINUSNEGATE`](#minusnegate) is set). Omit this argument or pass an empty string to match all files.
+`exclude_pattern` | `#!py None`   | Zero or more folder exclude patterns separated by `|`. You can define exceptions by starting a pattern with `!` (or `-` if [`MINUSNEGATE`](#minusnegate) is set).
 `flags`           | `#!py 0`      | Flags to alter behavior of folder and file matching. See [Flags](#flags) for more info.
 `limit`           | `#!py 1000`   | Allows configuring the [max pattern limit](#multi-pattern-limits).
 
