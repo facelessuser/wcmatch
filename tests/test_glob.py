@@ -2344,3 +2344,141 @@ def test_groups_do_not_return_special_directories(tmp_path, pattern):
     expected = [] if pattern == '@(.|..)' else ['.a']
     assert glob.glob(pattern, root_dir=str(tmp_path), flags=flags) == expected
     assert glob.globfilter(['.', '..', '.a'], pattern, flags=glob.EXTGLOB | glob.DOTGLOB) == expected
+
+
+class _FakeEntry:
+    """Minimal directory entry for simulating POSIX filenames with backslashes on any platform."""
+
+    def __init__(self, name, is_dir=False):
+        """Initialize."""
+
+        self.name = name
+        self._is_dir = is_dir
+
+    def is_dir(self):
+        """Return whether entry is a directory."""
+
+        return self._is_dir
+
+    def is_symlink(self):
+        """Return whether entry is a symlink."""
+
+        return False
+
+    def is_junction(self):
+        """Return whether entry is a junction."""
+
+        return False
+
+    def stat(self, *, follow_symlinks=True):
+        """Return a minimal stat object."""
+
+        return types.SimpleNamespace(st_reparse_tag=0)
+
+
+def _mock_scandir(entries):
+    """Create a fake `os.scandir` returning the given entries."""
+
+    class _FakeScan:
+        def __enter__(self):
+            return iter(entries)
+
+        def __exit__(self, *args):
+            return False
+
+    return lambda path: _FakeScan()
+
+
+@pytest.mark.parametrize('as_bytes', [False, True], ids=['str', 'bytes'])
+def test_unix_glob_nodir_keeps_backslash_files(tmp_path, monkeypatch, as_bytes):
+    """On POSIX, `NODIR` must not treat regular files containing backslashes as directories."""
+
+    monkeypatch.setattr(util, 'platform', lambda: 'linux')
+    entries = [
+        _FakeEntry('foo\\'),
+        _FakeEntry('a\\.'),
+        _FakeEntry('a\\..'),
+        _FakeEntry('.\\'),
+        _FakeEntry('..\\'),
+        _FakeEntry('sub', is_dir=True),
+    ]
+    monkeypatch.setattr(glob.os, 'scandir', _mock_scandir(entries))
+
+    pattern = b'*' if as_bytes else '*'
+    root_dir = os.fsencode(tmp_path) if as_bytes else str(tmp_path)
+    results = glob.glob(pattern, root_dir=root_dir, flags=glob.NODIR | glob.DOTGLOB)
+    expected = ['foo\\', 'a\\.', 'a\\..', '.\\', '..\\']
+    if as_bytes:
+        expected = [os.fsencode(name) for name in expected]
+
+    assert sorted(results) == sorted(expected)
+
+
+@pytest.mark.parametrize('as_bytes', [False, True], ids=['str', 'bytes'])
+def test_unix_glob_pathlib_norm_preserves_backslashes(tmp_path, monkeypatch, as_bytes):
+    """On POSIX, `pathlib` deduplication must not treat backslashes as path separators."""
+
+    monkeypatch.setattr(util, 'platform', lambda: 'linux')
+    names = ['a\\', 'a\\.', 'a\\b', 'a\\.\\b', '.\\a', 'a']
+    monkeypatch.setattr(glob.os, 'scandir', _mock_scandir([_FakeEntry(n) for n in names]))
+
+    patterns = [b'*', b'*a*'] if as_bytes else ['*', '*a*']
+    root_dir = os.fsencode(tmp_path) if as_bytes else str(tmp_path)
+    walker = glob.Glob(patterns, root_dir=root_dir, flags=glob._PATHLIB | glob.DOTGLOB)
+    results = list(walker.glob())
+    expected = [os.fsencode(n) for n in names] if as_bytes else names
+
+    assert sorted(results) == sorted(expected)
+    if as_bytes:
+        assert walker._pathlib_norm(b'./a') == b'a'
+        assert walker._pathlib_norm(b'a/./b') == b'a/b'
+        assert walker._pathlib_norm(b'a/.') == b'a'
+        assert walker._pathlib_norm(b'a\\.') == b'a\\.'
+        assert walker._pathlib_norm(b'a\\.\\b') == b'a\\.\\b'
+        assert walker._pathlib_norm(b'.\\a') == b'.\\a'
+    else:
+        assert walker._pathlib_norm('./a') == 'a'
+        assert walker._pathlib_norm('a/./b') == 'a/b'
+        assert walker._pathlib_norm('a/.') == 'a'
+        assert walker._pathlib_norm('a\\.') == 'a\\.'
+        assert walker._pathlib_norm('a\\.\\b') == 'a\\.\\b'
+        assert walker._pathlib_norm('.\\a') == '.\\a'
+
+
+@pytest.mark.parametrize('as_bytes', [False, True], ids=['str', 'bytes'])
+def test_windows_glob_uses_windows_nodir_and_pathlib_norm(tmp_path, monkeypatch, as_bytes):
+    """On Windows, `Glob` must continue using Windows-aware `NODIR` and `pathlib` normalization."""
+
+    monkeypatch.setattr(util, 'platform', lambda: 'windows')
+    pattern = b'*' if as_bytes else '*'
+    root_dir = os.fsencode(tmp_path) if as_bytes else str(tmp_path)
+    walker = glob.Glob(pattern, root_dir=root_dir, flags=glob.NODIR | glob._PATHLIB)
+
+    if as_bytes:
+        assert walker.re_no_dir is _wcparse.RE_WIN_NO_DIR[util.BYTES]
+        assert walker.re_pathlib_norm is glob._RE_WIN_PATHLIB_DOT_NORM[util.BYTES]
+        assert walker._pathlib_norm(b'a\\.\\b') == b'a\\b'
+        assert walker._pathlib_norm(b'a\\.') == b'a'
+    else:
+        assert walker.re_no_dir is _wcparse.RE_WIN_NO_DIR[util.UNICODE]
+        assert walker.re_pathlib_norm is glob._RE_WIN_PATHLIB_DOT_NORM[util.UNICODE]
+        assert walker._pathlib_norm('a\\.\\b') == 'a\\b'
+        assert walker._pathlib_norm('a\\.') == 'a'
+
+
+@pytest.mark.skipif(sys.platform.startswith('win'), reason='Windows forbids backslashes in file names')
+def test_posix_real_backslash_files_nodir_and_pathlib(tmp_path):
+    """Real POSIX files containing backslashes work with `NODIR` and `pathlib.Path.glob`."""
+
+    names = ['foo\\', 'a\\', 'a\\.', 'a\\..', 'a\\b', 'a\\.\\b', '.\\a', 'a']
+    for name in names:
+        (tmp_path / name).touch()
+    (tmp_path / 'sub').mkdir()
+
+    assert sorted(glob.glob('*', root_dir=str(tmp_path), flags=glob.NODIR | glob.DOTGLOB)) == sorted(names)
+    assert sorted(
+        glob.glob(b'*', root_dir=os.fsencode(tmp_path), flags=glob.NODIR | glob.DOTGLOB)
+    ) == sorted(os.fsencode(n) for n in names)
+
+    pathlib_results = list(pathlib.Path(str(tmp_path)).glob(['*', '*a*'], flags=pathlib.NODIR | pathlib.DOTGLOB))
+    assert sorted(p.name for p in pathlib_results) == sorted(names)
