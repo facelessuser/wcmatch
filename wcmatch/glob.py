@@ -485,6 +485,8 @@ class Glob(Generic[AnyStr]):
         self.limit = limit  # type: int
 
         forcewin = self.flags & FORCEWIN
+        re_pathlib_norm = _RE_WIN_PATHLIB_DOT_NORM if forcewin else _RE_PATHLIB_DOT_NORM
+        re_no_dir = _wcparse.RE_WIN_NO_DIR if forcewin else _wcparse.RE_NO_DIR
         if isinstance(pats[0], bytes):
             ptype = util.BYTES
             self.current = b'.'  # type: AnyStr
@@ -493,8 +495,8 @@ class Glob(Generic[AnyStr]):
             self.stars = b'**'  # type: AnyStr
             self.sep = b'\\' if forcewin else b'/'  # type: AnyStr
             self.seps = (b'/', self.sep) if forcewin else (self.sep,)  # type: tuple[AnyStr, ...]
-            self.re_pathlib_norm = _RE_WIN_PATHLIB_DOT_NORM[ptype]  # type: Pattern[AnyStr]
-            self.re_no_dir = _wcparse.RE_WIN_NO_DIR[ptype]  # type: Pattern[AnyStr]
+            self.re_pathlib_norm = re_pathlib_norm[ptype]  # type: Pattern[AnyStr]
+            self.re_no_dir = re_no_dir[ptype]  # type: Pattern[AnyStr]
         else:
             ptype = util.UNICODE
             self.current = '.'
@@ -503,8 +505,8 @@ class Glob(Generic[AnyStr]):
             self.stars = '**'
             self.sep = '\\' if forcewin else '/'
             self.seps = ('/', self.sep) if forcewin else (self.sep,)
-            self.re_pathlib_norm = _RE_WIN_PATHLIB_DOT_NORM[ptype]
-            self.re_no_dir = _wcparse.RE_WIN_NO_DIR[ptype]
+            self.re_pathlib_norm = re_pathlib_norm[ptype]
+            self.re_no_dir = re_no_dir[ptype]
 
         self.ptype = ptype  # type: int
         temp = os.fspath(root_dir) if root_dir is not None else self.current
