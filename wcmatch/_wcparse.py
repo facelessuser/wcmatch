@@ -2193,7 +2193,9 @@ class WcParse(Generic[AnyStr]):
                 elif c == '/':
                     if self.pathname:
                         extended.append(self._restrict_extended_slash())
-                    extended.append(self.sep)
+                        extended.append(self.sep)
+                    else:
+                        extended.append(self._sized(self.sep))
                 elif c == '|':
                     self.clean_up_inverse(extended, gtoken)
                     # Add a new slot, but avoid adding more empty slots if we have a known one
@@ -2214,8 +2216,9 @@ class WcParse(Generic[AnyStr]):
                 elif c == '\\':
                     try:
                         value = self._references(i)
-                        # Escaped path separators are not a character
-                        extended.append(value if i.previous() in ('\\', '/') else self._sized(value))
+                        # Escaped path separators are not a character, but a backslash is only one on Windows
+                        is_sep = self.bslash_abort if i.previous() == '\\' else self.pathname and i.previous() == '/'
+                        extended.append(value if is_sep else self._sized(value))
                     except DotException:
                         continue
                     except StopIteration:

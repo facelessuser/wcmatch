@@ -1273,3 +1273,42 @@ def test_inverse_size_limit_path_segments():
     pattern = '/'.join(['!(a*)b'] * 200)
     assert glob.globmatch('/'.join(['xb'] * 200), pattern, flags=glob.EXTGLOB | glob.FORCEUNIX)
     assert not glob.globmatch('/'.join(['xb'] * 199 + ['ab']), pattern, flags=glob.EXTGLOB | glob.FORCEUNIX)
+
+
+@pytest.mark.parametrize('capture', [0, glob.CAPTURE])
+@pytest.mark.parametrize(
+    ('pattern', 'name', 'expected'),
+    [
+        (r'a!(\\)*', 'a\\b', True),
+        (r'a!(\\)*', 'a\\', True),
+        (r'a!(\\)*', 'ab', True),
+        (r'a!(\\)', 'a\\', False),
+        (r'a!(\\)', 'a\\b', True),
+        (r'!(\\)!(\\)', '\\a', True),
+        (r'a!(\\|b)?', 'a\\', True),
+        (r'*@(\\)*@(\\)b', 'a\\\\b', True)
+    ]
+)
+def test_inverse_backslash_is_a_character_on_unix(pattern, name, expected, capture):
+    """A backslash is only a path separator on Windows, otherwise it is like any other character."""
+
+    assert glob.globmatch(name, pattern, flags=glob.EXTGLOB | glob.FORCEUNIX | capture) is expected
+    assert fnmatch.fnmatch(name, pattern, flags=fnmatch.EXTMATCH | fnmatch.FORCEUNIX | capture) is expected
+
+    # The same pattern and name with an ordinary character
+    pattern, name = pattern.replace(r'\\', '%'), name.replace('\\', '%')
+    assert glob.globmatch(name, pattern, flags=glob.EXTGLOB | glob.FORCEUNIX | capture) is expected
+
+
+@pytest.mark.parametrize('capture', [0, fnmatch.CAPTURE])
+@pytest.mark.parametrize(
+    ('slash', 'system'),
+    [('/', fnmatch.FORCEUNIX), (r'\/', fnmatch.FORCEUNIX), ('/', fnmatch.FORCEWIN), (r'\\', fnmatch.FORCEWIN)]
+)
+def test_inverse_slash_is_a_character_in_fnmatch(slash, system, capture):
+    """`fnmatch` has no path separators, so a slash is like any other character."""
+
+    flags = fnmatch.EXTMATCH | system | capture
+    assert fnmatch.fnmatch('a/b', f'a!({slash})*', flags=flags)
+    assert fnmatch.fnmatch('a/', f'a!({slash})*', flags=flags)
+    assert not fnmatch.fnmatch('a/', f'a!({slash})', flags=flags)

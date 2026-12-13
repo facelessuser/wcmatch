@@ -25,6 +25,9 @@
     component and the end of the pattern, so the output of `translate` changes accordingly, and no longer matches a
     name without its trailing newline when used with `re.match`.
 -   **FIX**: Fix `NODIR` not excluding a directory if its path contains a newline.
+-   **FIX**: Fix an inverse group that contains an escaped backslash, e.g. `a!(\\)*`, not matching names such as `a\b` on
+    non-Windows systems, where a backslash is an ordinary character and not a path separator. The same is fixed for a
+    slash in an inverse group with `fnmatch`, which has no path separators.
 
 ## 13.0
 
