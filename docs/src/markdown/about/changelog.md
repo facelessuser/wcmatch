@@ -39,6 +39,9 @@
     e.g. `a\/\/b` did not match `a/b`, even though `a//b` did and `glob` returned it for either pattern.
 -   **FIX**: On non-Windows systems, fix a leading escaped slash, e.g. `\/*.txt`, not anchoring a `WcMatch` pattern to the
     root directory with `FILEPATHNAME` or `DIRPATHNAME`.
+-   **FIX**: On non-Windows systems, fix `glob` treating a backslash in a file name as a path separator in some cases.
+    With `NODIR`, files such as `foo\` or `a\.` were excluded as if they were directories, and `pathlib` could drop a
+    file as a duplicate of another, e.g. `a\.` and `a\`. Issue found and fixed by (@cosmoh8sgrass).
 
 ## 13.0
 
