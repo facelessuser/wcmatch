@@ -28,6 +28,10 @@
 -   **FIX**: Fix an inverse group that contains an escaped backslash, e.g. `a!(\\)*`, not matching names such as `a\b` on
     non-Windows systems, where a backslash is an ordinary character and not a path separator. The same is fixed for a
     slash in an inverse group with `fnmatch`, which has no path separators.
+-   **FIX**: Fix `fnmatch` patterns that start with an extended group, e.g. `@(?/)*`, not matching names that start with
+    `./` or `../`, or that are exactly `.` or `..`, even if `DOTMATCH` is enabled or the group has a pattern that starts
+    with a dot. `fnmatch` does not deal with paths, so such names are not special, and `*` already matched them with
+    `DOTMATCH`. This does not affect `glob` or `globmatch`.
 
 ## 13.0
 

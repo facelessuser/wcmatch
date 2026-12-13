@@ -352,6 +352,13 @@ By default, [`fnmatch`](#fnmatch) and related functions will not match file or d
 unless matched with a literal dot. `DOTMATCH` allows the meta characters (such as  `[]`, `*`, or `?`) to match dots like
 any other character.
 
+Since [`fnmatch`](#fnmatch) does not deal with paths, the names `.` and `..` are not special. With `DOTMATCH`, meta
+characters and extended groups can match them like any other text, which is how Bash's `[[ name == pattern ]]` behaves.
+This differs from [`glob`](./glob.md), where they are directories that are not matched unless a literal `.` is used.
+
+> [!new] New 13.0.1
+> With `DOTMATCH`, patterns that start with an extended group, e.g. `!(test)`, can match `.` and `..`.
+
 #### `fnmatch.NUMRANGE, fnmatch.ZN` {: #numrange}
 
 `NUMRANGE` enables ZSH style numerical ranges. This can be more preferable in some ways than using [`BRACE`](#brace) as

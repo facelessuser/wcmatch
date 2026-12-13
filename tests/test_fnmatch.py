@@ -124,7 +124,7 @@ class TestFnMatch:
         ['*(?|.)abc', '.abc', True, fnmatch.E],
         ['*(?|*)abc', '.abc', True, fnmatch.E],
         ['!(test)', '.abc', True, fnmatch.E],
-        ['!(test)', '..', False, fnmatch.E],
+        ['!(test)', '..', True, fnmatch.E],
         ['+([a.])', '.a', True, fnmatch.E],
         ['+([a.])', 'a.', True, fnmatch.E],
         ['+([a.])', 'a..', True, fnmatch.E],
@@ -1290,7 +1290,8 @@ def test_group_loop_wildcard_after_first_iteration_fnmatch(pattern):
 
     assert fnmatch.fnmatch('.a.', pattern, flags=flags)
     assert fnmatch.fnmatch('.a..', pattern, flags=flags)
-    assert not fnmatch.fnmatch('..', pattern, flags=flags)
+    # The alternative with a literal dot matches this, as `.?` does
+    assert fnmatch.fnmatch('..', pattern, flags=flags)
 
 
 @pytest.mark.parametrize(
@@ -1574,3 +1575,48 @@ def test_pathlib_bytes_pattern():
 
     with pytest.raises(TypeError):
         fnmatch.compile(b'*.txt').filter([filename])
+
+
+DOT_NAMES = ['.', '..', './', '../', './a', '../a', '.a', '...']
+
+
+@pytest.mark.parametrize('capture', [0, fnmatch.CAPTURE])
+@pytest.mark.parametrize('system', [fnmatch.FORCEUNIX, fnmatch.FORCEWIN])
+@pytest.mark.parametrize(
+    ('pattern', 'matches'),
+    [
+        ('@(?/)', ['./']),
+        ('@(?/)*', ['./', './a']),
+        ('@(*)', DOT_NAMES),
+        ('!(x)', DOT_NAMES),
+        ('?(x)*', DOT_NAMES),
+        ('*(?)', DOT_NAMES),
+        ('!(.)', [name for name in DOT_NAMES if name != '.']),
+        ('!(..)', [name for name in DOT_NAMES if name != '..'])
+    ]
+)
+def test_group_dotmatch_names(pattern, matches, system, capture):
+    """With `DOTMATCH`, groups treat `.` and `..` as any other text, just like wildcards do, as there are no paths."""
+
+    flags = fnmatch.EXTMATCH | system | capture
+    assert fnmatch.filter(DOT_NAMES, pattern, flags=flags | fnmatch.DOTMATCH) == matches
+    # A leading dot still needs `DOTMATCH`
+    assert fnmatch.filter(DOT_NAMES, pattern, flags=flags) == []
+
+
+@pytest.mark.parametrize('flags', [0, fnmatch.CAPTURE, fnmatch.DOTMATCH])
+@pytest.mark.parametrize(
+    ('pattern', 'matches'),
+    [
+        ('@(.|..)', ['.', '..']),
+        ('@(.|b)*', DOT_NAMES),
+        ('?(..)/a', ['../a']),
+        ('+(.)', ['.', '..', '...']),
+        ('?(x).', ['.']),
+        ('@(.?)', ['..', './', '.a'])
+    ]
+)
+def test_group_explicit_dot_names(pattern, matches, flags):
+    """A literal dot that starts a name matches with or without `DOTMATCH`, even in a group."""
+
+    assert fnmatch.filter(DOT_NAMES, pattern, flags=flags | fnmatch.EXTMATCH | fnmatch.FORCEUNIX) == matches

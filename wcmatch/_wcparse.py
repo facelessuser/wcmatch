@@ -2289,9 +2289,9 @@ class WcParse(Generic[AnyStr]):
             if self.pathname and not temp_in_list and temp_after_start and list_type != '!':
                 current.append(self.need_char_or_empty if self.first_component else self.need_char)
 
-            # Extended groups cannot match `.` or `..` ever.
+            # Extended groups cannot match the directories `.` or `..` ever. Without paths, they are just text.
             # A group that must match something and cannot start on a dot already guarantees it.
-            if not temp_in_list and temp_after_start and not (
+            if self.pathname and not temp_in_list and temp_after_start and not (
                 list_type in ('@', '+') and self._group_start(temp_in_list, has_dot)
             ):
                 current.append(self.no_dir)

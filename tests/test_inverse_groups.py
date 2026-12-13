@@ -961,8 +961,6 @@ def test_inverse_exact_many_optional_parts_in_alternatives(matcher):
     assert matcher('abcdefghij', pattern)
 
 
-START = r'^(?s:(?!(?:(?<=[/])|(?<=^))(?:\.{1,2})(?:\Z|[/]))'
-
 # The lengths of text that groups match are only kept for inverse groups, other groups translate the same without them
 UNTRACKED = [
     ('@(foo|bar)*.txt', r'(?!(?<=^)\.)(?:foo|bar)(?!(?<=^)\.).*?\.txt', r'(?!(?<=^)\.)(foo|bar)(?!(?<=^)\.).*?\.txt'),
@@ -979,13 +977,8 @@ UNTRACKED = [
 def test_groups_without_inverse_groups_translate_the_same(pattern, regex, capture_regex):
     """Groups that are not in an inverse group do not change because lengths are tracked for inverse groups."""
 
-    def start_for(pattern):
-        """A group that must match something and cannot start on a dot has no need to check for `.` and `..`."""
-
-        return '^(?s:' if pattern.startswith(('@(', '+(')) else START
-
     flags = fnmatch.EXTMATCH | fnmatch.FORCEUNIX
-    start = start_for(pattern)
+    start = '^(?s:'
     assert fnmatch.translate(pattern, flags=flags)[0][0] == start + regex + ')\\Z'
     assert fnmatch.translate(pattern, flags=flags | fnmatch.CAPTURE)[0][0] == start + capture_regex + ')\\Z'
 

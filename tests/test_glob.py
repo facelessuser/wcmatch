@@ -2333,3 +2333,14 @@ def test_multiple_patterns_keep_results(tmp_path, patterns, flags):
 
     assert len(results) == len(set(results))
     assert walker.seen
+
+
+@pytest.mark.parametrize('pattern', ['*', '@(*)', '!(x)', '?(x)*', '*(?)', '@(.|..)'])
+def test_groups_do_not_return_special_directories(tmp_path, pattern):
+    """Unlike `fnmatch`, `.` and `..` are directories, so a pattern that starts with a group never returns them."""
+
+    (tmp_path / '.a').touch()
+    flags = glob.EXTGLOB | glob.DOTGLOB | glob.SCANDOTDIR
+    expected = [] if pattern == '@(.|..)' else ['.a']
+    assert glob.glob(pattern, root_dir=str(tmp_path), flags=flags) == expected
+    assert glob.globfilter(['.', '..', '.a'], pattern, flags=glob.EXTGLOB | glob.DOTGLOB) == expected
