@@ -914,6 +914,39 @@ class TestZSHNumbers(unittest.TestCase):
         self.assertFalse(fnmatch.fnmatch(f'test{tmax}.txt', f'test<{tmax}-{tmax}>.txt', flags=fnmatch.ZN))
         self.assertTrue(fnmatch.fnmatch(f'test{str(tmax)[:19]}.txt', f'test<{tmax}-{tmax}>.txt', flags=fnmatch.ZN))
 
+    def test_truncate_over_int_limit(self):
+        """Test that numbers with more digits than Python allows `int` to convert are truncated."""
+
+        huge = '9' * 5000
+        self.assertTrue(fnmatch.fnmatch('9' * 19, f'<1-{huge}>', flags=fnmatch.ZN))
+        self.assertFalse(fnmatch.fnmatch('9' * 20, f'<1-{huge}>', flags=fnmatch.ZN))
+        self.assertFalse(fnmatch.fnmatch('0', f'<1-{huge}>', flags=fnmatch.ZN))
+        self.assertTrue(fnmatch.fnmatch('9' * 19, f'<{huge}->', flags=fnmatch.ZN))
+        self.assertFalse(fnmatch.fnmatch('5', f'<{huge}->', flags=fnmatch.ZN))
+        self.assertFalse(fnmatch.fnmatch('5', f'<{huge}-9>', flags=fnmatch.ZN))
+
+    def test_many_leading_zeros(self):
+        """Test that leading zeros do not count as digits, no matter how many there are."""
+
+        zeros = '0' * 5000
+        self.assertTrue(fnmatch.fnmatch('5', f'<{zeros}5-{zeros}7>', flags=fnmatch.ZN))
+        self.assertFalse(fnmatch.fnmatch('4', f'<{zeros}5-{zeros}7>', flags=fnmatch.ZN))
+        self.assertFalse(fnmatch.fnmatch('8', f'<{zeros}5-{zeros}7>', flags=fnmatch.ZN))
+
+        # Only zeros is zero, not a missing number
+        self.assertTrue(fnmatch.fnmatch('0', f'<{zeros}-{zeros}>', flags=fnmatch.ZN))
+        self.assertFalse(fnmatch.fnmatch('1', f'<{zeros}-{zeros}>', flags=fnmatch.ZN))
+        self.assertFalse(fnmatch.fnmatch('5', f'<5-{zeros}>', flags=fnmatch.ZN))
+
+    def test_truncate_reversed(self):
+        """Test that a range that is reversed, before or after truncation, matches nothing."""
+
+        small, large = '9' * 20, '1' + '0' * 21
+        for pattern in (f'<{large}-{small}>', f'<{small}-{large}>'):
+            for name in ('1' + '0' * 18, '5' * 19, '9' * 19):
+                with self.subTest(pattern=pattern, name=name):
+                    self.assertFalse(fnmatch.fnmatch(name, pattern, flags=fnmatch.ZN))
+
 
 class TestExpansionLimit(unittest.TestCase):
     """Test expansion limits."""

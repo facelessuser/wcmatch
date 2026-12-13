@@ -42,6 +42,9 @@
 -   **FIX**: On non-Windows systems, fix `glob` treating a backslash in a file name as a path separator in some cases.
     With `NODIR`, files such as `foo\` or `a\.` were excluded as if they were directories, and `pathlib` could drop a
     file as a duplicate of another, e.g. `a\.` and `a\`. Issue found and fixed by (@cosmoh8sgrass).
+-   **FIX**: Fix a number range with a very long number, e.g. more than 4300 digits, raising a `ValueError` with
+    `NUMRANGE` instead of the number being truncated to 19 digits. Also, a range whose minimum is only greater than its
+    maximum once they are truncated no longer matches unrelated numbers. Issue found by (@rahul05ranjan).
 
 ## 13.0
 

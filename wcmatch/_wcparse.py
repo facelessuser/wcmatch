@@ -129,6 +129,8 @@ RE_SEP = re.compile(r'(?:\\?/)+')
 RE_WIN_ANCHOR = re.compile(r'^(?:\\\\|/)+')
 RE_POSIX = re.compile(r'\[:(alnum|alpha|ascii|blank|cntrl|digit|graph|lower|print|punct|space|upper|word|xdigit):\]')
 RE_NUM_RANGE = re.compile(r'([0-9]*-[0-9]*)>')
+# Number ranges are truncated to 19 digits like ZSH
+NUM_RANGE_DIGITS = 19
 RE_EMPTY_EXT_SLOTS = re.compile(r'[|]+')
 # Stars that are only followed by the end of an extended group's pattern, or by groups that can match nothing
 RE_ALT_END = re.compile(r'\**(?:[?*]\([^()]*\))*[|)]')
@@ -1553,7 +1555,7 @@ class WcParse(Generic[AnyStr]):
         mn: int | None = None,
         mx: int | None = None,
         leading_zeros: bool = True,
-        limit: int = 19
+        limit: int = NUM_RANGE_DIGITS
     ) -> str:
         """
         Convert a non-negative minimum and maximum into a regular expression that matches the range.
@@ -1631,8 +1633,18 @@ class WcParse(Generic[AnyStr]):
 
         m = i.match_next(RE_NUM_RANGE)
         if m:
-            start, end = [x.strip() for x in m.group(1).split('-')]
-            return self.range_to_regex(int(start) if start else None, int(end) if end else None)
+            # Leading zeros are not significant, but a bound of only zeros is still zero, not a missing bound.
+            start, end = [(x.lstrip('0') or '0') if x else '' for x in m.group(1).split('-')]
+
+            # Compare the full numbers, as truncation can change which one is larger.
+            if start and end and (len(start), start) > (len(end), end):
+                return '(?!)'
+
+            # Truncate before `int`, as Python raises an error if there are too many digits.
+            return self.range_to_regex(
+                int(start[:NUM_RANGE_DIGITS]) if start else None,
+                int(end[:NUM_RANGE_DIGITS]) if end else None
+            )
         return re.escape('<')
 
     def _sequence(self, i: util.StringIter, current: list[str]) -> str:
