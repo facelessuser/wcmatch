@@ -10,6 +10,9 @@ on:
     branches:
     - '**'
 
+permissions:
+  contents: read
+
 jobs:
   tests:
     strategy:
@@ -36,15 +39,15 @@ jobs:
     runs-on: ${{ matrix.platform }}
 
     steps:
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v7
+      uses: actions/setup-python@6d4fd22b20465ccc0f7454b2dd94081df12c9ca0e0 # v7
       with:
         python-version: ${{ matrix.python-version }}
         allow-prereleases: true
     - name: Install dependencies
       run: |
-        python -m pip install --upgrade pip setuptools hatch
+        python -m pip install pip==26.3.1 build==1.6.1 hatch==1.18.2
     - name: Types
       run: |
         hatch run +py=${{ matrix.python-version }} dev:types
@@ -53,7 +56,7 @@ jobs:
         hatch run +py=${{ matrix.python-version }} dev:tests
     - name: Upload Results
       if: success()
-      uses: codecov/codecov-action@v4
+      uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4
       with:
         file: ./coverage.xml
         flags: unittests
@@ -73,14 +76,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v7
+      uses: actions/setup-python@6d4fd22b20465ccc0f7454b2dd94081df12c9ca0e0 # v7
       with:
         python-version: ${{ matrix.python-version }}
     - name: Install dependencies
       run: |
-        python -m pip install --upgrade pip setuptools hatch
+        python -m pip install pip==26.3.1 build==1.6.1 hatch==1.18.2
     - name: Lint
       run: |
         python -m hatch run +py=${{ matrix.python-version }} dev:lint
@@ -97,9 +100,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v7
+      uses: actions/setup-python@6d4fd22b20465ccc0f7454b2dd94081df12c9ca0e0 # v7
       with:
         python-version: ${{ matrix.python-version }}
     - name: Install Aspell
@@ -107,7 +110,7 @@ jobs:
         sudo apt-get install aspell aspell-en
     - name: Install dependencies
       run: |
-        python -m pip install --upgrade pip setuptools hatch
+        python -m pip install pip==26.3.1 build==1.6.1 hatch==1.18.2
     - name: Build documents
       run: |
         python -m hatch run docs:spellcheck
