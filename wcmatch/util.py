@@ -89,18 +89,18 @@ def norm_pattern(pattern: AnyStr, normalize: bool | None, is_raw_chars: bool) ->
     - For windows systems we want to normalize slashes to \.
     - If raw string chars is enabled, we want to also convert
       encoded string chars to literal characters.
-    - If `normalize` is enabled, take care to convert \/ to \\\\.
+    - If `normalize` is enabled, convert \/ to \\, a single escaped backslash.
     """
 
     if isinstance(pattern, bytes):
         is_bytes = True
         slash = b'\\'
-        multi_slash = slash * 4
+        escaped_slash = slash * 2
         pat = RE_BNORM
     else:
         is_bytes = False
         slash = '\\'
-        multi_slash = slash * 4
+        escaped_slash = slash * 2
         pat = RE_NORM
 
     if not normalize and not is_raw_chars:
@@ -112,7 +112,7 @@ def norm_pattern(pattern: AnyStr, normalize: bool | None, is_raw_chars: bool) ->
         if m.group(1):
             char = m.group(1)
             if normalize and len(char) > 1:
-                char = multi_slash
+                char = escaped_slash
         elif m.group(2):
             char = BACK_SLASH_TRANSLATION[m.group(2)] if is_raw_chars else m.group(2)
         elif is_raw_chars and m.group(4):

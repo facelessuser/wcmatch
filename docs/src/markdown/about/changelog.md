@@ -32,6 +32,13 @@
     `./` or `../`, or that are exactly `.` or `..`, even if `DOTMATCH` is enabled or the group has a pattern that starts
     with a dot. `fnmatch` does not deal with paths, so such names are not special, and `*` already matched them with
     `DOTMATCH`. This does not affect `glob` or `globmatch`.
+-   **FIX**: On Windows, or with `FORCEWIN`, fix an escaped slash, `\/`, being treated as two path separators instead of
+    one. With `fnmatch`, `a\/b` did not match `a/b`, and with `glob` and `globmatch`, a pattern such as `\/a/b/c` was
+    mistaken for a UNC path.
+-   **FIX**: On non-Windows systems, fix repeated slashes not being treated as one by `globmatch` when they are escaped,
+    e.g. `a\/\/b` did not match `a/b`, even though `a//b` did and `glob` returned it for either pattern.
+-   **FIX**: On non-Windows systems, fix a leading escaped slash, e.g. `\/*.txt`, not anchoring a `WcMatch` pattern to the
+    root directory with `FILEPATHNAME` or `DIRPATHNAME`.
 
 ## 13.0
 

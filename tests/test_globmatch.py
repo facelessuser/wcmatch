@@ -3929,3 +3929,36 @@ def test_globstar_directory_separator_before_ignored_escape(windows, as_bytes):
     for filename, expected in [('dir/file.txt', False), ('dir/sub/', True)]:
         value = filename.encode('ascii') if as_bytes else filename
         assert glob.globmatch(value, pattern, flags=flags) == expected
+
+
+@pytest.mark.parametrize('encode', [str, os.fsencode], ids=['str', 'bytes'])
+@pytest.mark.parametrize(
+    ('pattern', 'matches', 'excludes'),
+    [
+        (r'\/a/b/c', ['/a/b/c', R'\a\b\c'], []),
+        (r'\/a\/b\/*', ['/a/b/c', R'\a\b\c'], []),
+        (r'a\/b', ['a/b', R'a\b'], []),
+        (r'c:\/a\/b', ['c:/a/b', R'c:\a\b'], ['/a/b']),
+        # Two leading separators are still a UNC path
+        (r'\/\/server\/share\/*', ['//server/share/a', R'\\server\share\a'], ['/server/share/a'])
+    ]
+)
+def test_windows_escaped_slash_is_one_separator(pattern, matches, excludes, encode):
+    """An escaped slash is a single path separator on Windows, so it does not turn a root into a UNC path."""
+
+    for name in matches:
+        assert glob.globmatch(encode(name), encode(pattern), flags=glob.FORCEWIN), (pattern, name)
+    for name in excludes:
+        assert not glob.globmatch(encode(name), encode(pattern), flags=glob.FORCEWIN), (pattern, name)
+
+
+@pytest.mark.parametrize('system', [glob.FORCEUNIX, glob.FORCEWIN], ids=['unix', 'windows'])
+@pytest.mark.parametrize('encode', [str, os.fsencode], ids=['str', 'bytes'])
+@pytest.mark.parametrize('pattern', ['a//b', r'a\/b', r'a\/\/b', r'a/\/b', r'a\//b', r'a\/\/\/b', r'a//**\/\/b'])
+def test_repeated_escaped_slashes_are_one_separator(pattern, encode, system):
+    """Repeated slashes count as one separator whether they are escaped or not."""
+
+    flags = glob.GLOBSTAR | system
+    assert glob.globmatch(encode('a/b'), encode(pattern), flags=flags)
+    assert glob.globmatch(encode('a//b'), encode(pattern), flags=flags)
+    assert not glob.globmatch(encode('ab'), encode(pattern), flags=flags)

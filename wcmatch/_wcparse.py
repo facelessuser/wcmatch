@@ -124,7 +124,8 @@ TILDE_SYM = (
 )
 
 RE_PATTERN_END = re.compile(r'\\?\Z')
-RE_ANCHOR = re.compile(r'^/+')
+RE_ANCHOR = re.compile(r'^(?:\\?/)+')
+RE_SEP = re.compile(r'(?:\\?/)+')
 RE_WIN_ANCHOR = re.compile(r'^(?:\\\\|/)+')
 RE_POSIX = re.compile(r'\[:(alnum|alpha|ascii|blank|cntrl|digit|graph|lower|print|punct|space|upper|word|xdigit):\]')
 RE_NUM_RANGE = re.compile(r'([0-9]*-[0-9]*)>')
@@ -2466,10 +2467,7 @@ class WcParse(Generic[AnyStr]):
                 if count > 0 and count % 2:
                     i.rewind(1)
             else:
-                c = '/'
-                while c == '/':
-                    c = next(i)
-                i.rewind(1)
+                i.match_next(RE_SEP)
         except StopIteration:
             pass
 

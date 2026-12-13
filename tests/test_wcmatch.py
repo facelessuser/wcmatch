@@ -701,3 +701,19 @@ def test_unc_root_filepathname(monkeypatch, as_bytes, trailing_separator):
     monkeypatch.setattr(wcmatch.os, 'walk', virtual_walk)
     result = wcmatch.WcMatch(root, pattern, flags=wcmatch.FILEPATHNAME | wcmatch.HIDDEN).match()
     assert result == [os.path.join(root, name)]
+
+
+@pytest.mark.parametrize('slash', ['/', r'\/', r'\/\/'])
+def test_escaped_slash_anchors_pattern(tmp_path, slash):
+    """A leading slash anchors a pattern to the root directory whether it is escaped or not."""
+
+    (tmp_path / 'sub').mkdir()
+    for name in ('a.txt', 'sub/a.txt'):
+        (tmp_path / name).touch()
+
+    flags = wcmatch.RECURSIVE | wcmatch.FILEPATHNAME | wcmatch.DIRPATHNAME | wcmatch.MATCHBASE
+    root = str(tmp_path / 'a.txt')
+    nested = str(tmp_path / 'sub' / 'a.txt')
+    assert sorted(wcmatch.WcMatch(str(tmp_path), 'a.txt', flags=flags).match()) == [root, nested]
+    assert wcmatch.WcMatch(str(tmp_path), slash + 'a.txt', flags=flags).match() == [root]
+    assert wcmatch.WcMatch(str(tmp_path), 'a.txt', slash + 'sub', flags=flags).match() == [root]
