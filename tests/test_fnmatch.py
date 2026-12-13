@@ -904,6 +904,24 @@ class TestZSHNumbers(unittest.TestCase):
         self.assertFalse(fnmatch.fnmatch(f'test{tmax}.txt', f'test<{tmax}-{tmax}>.txt', flags=fnmatch.ZN))
         self.assertTrue(fnmatch.fnmatch(f'test{str(tmax)[:19]}.txt', f'test<{tmax}-{tmax}>.txt', flags=fnmatch.ZN))
 
+    def test_truncate_over_int_parse_limit(self):
+        """Test number truncation on inputs past the int string conversion limit."""
+
+        # On Python >= 3.11 `int()` refuses digit strings longer than the conversion
+        # limit; the documented 19 digit truncation must still apply.
+        huge = '9' * 5000
+        with self.assertRaises(ValueError):
+            int(huge)
+        self.assertFalse(fnmatch.fnmatch('x', f'<1-{huge}>', flags=fnmatch.ZN))
+        self.assertFalse(fnmatch.fnmatch('x', f'<{huge}-1>', flags=fnmatch.ZN))
+        self.assertTrue(fnmatch.fnmatch('9999999999999999999', f'<1-{huge}>', flags=fnmatch.ZN))
+        self.assertTrue(fnmatch.fnmatch('0', f'<1-{huge}>', flags=fnmatch.ZN))
+        # A bound of only zeros is zero, not an error and not an open range.
+        self.assertTrue(fnmatch.fnmatch('5', f'<5-{"0" * 5000}>', flags=fnmatch.ZN))
+        self.assertFalse(fnmatch.fnmatch('6', f'<5-{"0" * 5000}>', flags=fnmatch.ZN))
+        # Behavior below the limit is unchanged: 4300 digits is the last valid length.
+        self.assertFalse(fnmatch.fnmatch('x', f'<1-{"9" * 4300}>', flags=fnmatch.ZN))
+
 
 class TestExpansionLimit(unittest.TestCase):
     """Test expansion limits."""

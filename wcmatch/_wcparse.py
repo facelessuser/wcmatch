@@ -1589,8 +1589,25 @@ class WcParse(Generic[AnyStr]):
         m = i.match_next(RE_NUM_RANGE)
         if m:
             start, end = [x.strip() for x in m.group(1).split('-')]
+            # Truncate before `int()`. Python (>=3.11) refuses to convert digit strings
+            # longer than the conversion limit, which made the documented 19 digit
+            # truncation unreachable for the very inputs it was written for.
+            start = self._truncate_numrange(start)
+            end = self._truncate_numrange(end)
             return self.range_to_regex(int(start) if start else None, int(end) if end else None)
         return re.escape('<')
+
+    @staticmethod
+    def _truncate_numrange(value: str) -> str:
+        """Truncate a number range bound to at most 19 significant digits, before `int()` sees it."""
+
+        stripped = value.lstrip('0')
+        if stripped:
+            if len(stripped) > 19:
+                value = stripped[:19]
+        elif len(value) > 19:
+            value = '0'
+        return value
 
     def _sequence(self, i: util.StringIter, current: list[str]) -> str:
         """Handle character group."""
