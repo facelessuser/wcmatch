@@ -2,6 +2,8 @@
 
 ## 13.0
 
+-   **FIX**: Allow string subclasses such as `StrEnum` as file names and root directories with `REALPATH` in
+    `globmatch` and `globfilter`.
 -   **BREAK**: On Windows, treat junctions, which include volumes mounted on a folder, the same as symlinks. A `**` no
     longer traverses them unless `FOLLOW`, or `***` with `GLOBSTARLONG`, is used, and `WcMatch` no longer crawls them
     unless `SYMLINKS` is used.

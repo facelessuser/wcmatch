@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Tests for `globmatch`."""
 import unittest
+from enum import StrEnum
 import pytest
 import copy
 import itertools
@@ -15,6 +16,20 @@ import wcmatch._wcmatch as _wcmatch
 import wcmatch.util as util
 import shutil
 import pathlib
+
+
+@pytest.mark.parametrize('enum_root', [False, True])
+def test_realpath_strenum(tmp_path, enum_root):
+    """A StrEnum can provide the file name or root directory for a text pattern."""
+
+    class Config(StrEnum):
+        ROOT = str(tmp_path)
+        FILE = 'config.toml'
+
+    (tmp_path / Config.FILE).touch()
+    filename = str(Config.FILE) if enum_root else Config.FILE
+    root = Config.ROOT if enum_root else tmp_path
+    assert glob.globmatch(filename, '*.toml', root_dir=root, flags=glob.REALPATH)
 
 
 @pytest.mark.parametrize('root_kind', ['missing', 'file', 'directory'])

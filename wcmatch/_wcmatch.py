@@ -285,14 +285,15 @@ class _Match(Generic[AnyStr]):
             if dir_fd is not None and not SUPPORT_DIR_FD:
                 dir_fd = None
 
-            if not isinstance(self.filename, type(root)):
+            path_type = bytes if isinstance(self.filename, bytes) else str
+            if not isinstance(root, path_type):
                 raise TypeError(
                     "The filename and root directory should be of the same type, not {} and {}".format(
                         type(self.filename), type(root_dir)
                     )
                 )
 
-            if self.include and not isinstance(self.include[0].pattern, type(self.filename)):
+            if self.include and not isinstance(self.include[0].pattern, path_type):
                 raise TypeError(
                     "The filename and pattern should be of the same type, not {} and {}".format(
                         type(self.filename), type(self.include[0].pattern)
