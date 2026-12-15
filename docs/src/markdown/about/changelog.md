@@ -2,6 +2,7 @@
 
 ## 13.0.1
 
+-   **FIX**: Require `bracex` 3.3 for additional bug fixes.
 -   **FIX**: Fix a pattern with several `*` and extended groups between them, e.g. `*@(a|b)*@(a|b)*c` or
     `*+(a)*+(a)*c`, taking a long time to reject a long name, with `EXTMATCH`/`EXTGLOB`. The time grew with the cube of
     the length of the name, or much worse. When every pattern of an `@(...)` group matches the same number of
