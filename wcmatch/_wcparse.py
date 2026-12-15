@@ -1554,8 +1554,7 @@ class WcParse(Generic[AnyStr]):
         self,
         mn: int | None = None,
         mx: int | None = None,
-        leading_zeros: bool = True,
-        limit: int = NUM_RANGE_DIGITS
+        leading_zeros: bool = True
     ) -> str:
         """
         Convert a non-negative minimum and maximum into a regular expression that matches the range.
@@ -1565,7 +1564,7 @@ class WcParse(Generic[AnyStr]):
 
         A minimum that is greater than the maximum will return an impossible match.
 
-        Explicit values with greater than 19 digits will be truncated.
+        Callers must truncate values to `NUM_RANGE_DIGITS` digits.
 
         Shorter numbers must always be tried before longer ones, as an atomic `*` segment keeps the first number
         that lets the segment match, and only a following `*` can take up the digits that are left over.
@@ -1583,12 +1582,6 @@ class WcParse(Generic[AnyStr]):
         if mx is None:
             lo = str(mn)
             lo_len = len(lo)
-
-            # Truncate to 19 digits like ZSH to prevent insanity
-            if lo_len > limit:
-                lo = lo[:limit]
-                lo_len = limit
-
             parts = [part for part in self._digit_range_parts(lo, "9" * lo_len)]
             parts.append(f"[1-9][0-9]{{{lo_len},}}?")
 
@@ -1596,14 +1589,6 @@ class WcParse(Generic[AnyStr]):
         else:
             lo, hi = str(mn), str(mx)
             lo_len, hi_len = len(lo), len(hi)
-
-            # Truncate to 19 digits like ZSH to prevent insanity
-            if lo_len > limit:
-                lo = lo[:limit]
-                lo_len = limit
-            if hi_len > limit:
-                hi = hi[:limit]
-                hi_len = limit
 
             if lo_len == hi_len:
                 ranges = [(lo, hi)]
