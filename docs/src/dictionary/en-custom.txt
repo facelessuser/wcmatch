@@ -44,6 +44,7 @@ configurability
 deMorgan
 deduping
 deduplicated
+deduplication
 deprecations
 dev
 falsy
