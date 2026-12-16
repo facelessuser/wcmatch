@@ -196,6 +196,9 @@ class TestFnMatch:
         ['[-[:alnum:]]bc', '-bc', True, 0],
         ['[a-[:alnum:]]bc', '-bc', True, 0],
         ['[[:alnum:]-z]bc', '-bc', True, 0],
+        ['[a-[:digit:]x-z]', 'y', True, 0],
+        ['[&-[:alpha:]&]', 'a', True, 0],
+        ['[a-[:alpha:][:digit:]]', '1', True, 0],
 
         # Negation
         ['[![:alnum:]]bc', '!bc', True, 0],
@@ -219,6 +222,22 @@ class TestFnMatch:
         ['[!z-a]', 'a', True, 0],
         ['[!a-z]', 'a', False, 0],
         ['[9--]', '9', False, 0],
+
+        # A hyphen after a range that ends with an escaped character is not a range delimiter,
+        # just as when the character is not escaped
+        ['[a-}-x]', 'b', True, 0],
+        [R'[a-\}-x]', 'b', True, 0],
+        [R'[a-\}-x]', 'x', True, 0],
+        [R'[a-\}-x]', '-', True, 0],
+        [R'[a-\}-x]', '0', False, 0],
+        [R'[!a-\}-x]', 'b', False, 0],
+        [R'[!a-\}-x]', '0', True, 0],
+        [R'[a-\}-x0]', '0', True, 0],
+        [rb'[a-\}-x0]', b'0', True, 0],
+        [R'[a-\}--0]', '.', True, 0],
+        [R'[a-\]-0]', '0', True, 0],
+        [R'[a-\]-0]', ']', False, 0],
+        [R'[!a-\]-0]', ']', True, 0],
 
         # Escaped slashes are just slashes as they aren't treated special beyond normalization.
         [R'a\/b', ('a/b' if util.is_case_sensitive() else 'a\\b'), True, 0],

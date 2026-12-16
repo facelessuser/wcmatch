@@ -1605,6 +1605,28 @@ class TestGlobCornerCaseMarked(Testglob):
     DEFAULT_FLAGS = glob.BRACE | glob.EXTGLOB | glob.GLOBSTAR | glob.FOLLOW | glob.MARK
 
 
+@pytest.mark.parametrize('encode', [str, os.fsencode], ids=['str', 'bytes'])
+@pytest.mark.parametrize(
+    'pattern,expected',
+    [
+        ('[a-}-x]', ['-', 'a', 'b', 'x', 'y', '}']),
+        (R'[a-\}-x]', ['-', 'a', 'b', 'x', 'y', '}']),
+        (R'[a-\}-x0]', ['-', '0', 'a', 'b', 'x', 'y', '}']),
+        (R'[a-\}--0]', ['-', '0', 'a', 'b', 'x', 'y', '}']),
+        (R'[a-\]-0]', ['-', '0']),
+        (R'[!a-\]-0]', ['5', ']', 'a', 'b', 'x', 'y', '}']),
+    ]
+)
+def test_glob_escaped_range_end(tmp_path, encode, pattern, expected):
+    """A hyphen after a range that ends with an escaped character is not a range delimiter."""
+
+    for name in ('-', '0', '5', ']', 'a', 'b', 'x', 'y', '}'):
+        (tmp_path / name).touch()
+
+    results = glob.glob(encode(pattern), root_dir=encode(str(tmp_path)))
+    assert sorted(results) == sorted(encode(e) for e in expected)
+
+
 class TestGlobEscapes(unittest.TestCase):
     """Test escaping."""
 
