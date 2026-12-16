@@ -1702,6 +1702,10 @@ class WcParse(Generic[AnyStr]):
             elif c in SET_OPERATORS:
                 # Escape &, |, and ~ to avoid &&, ||, and ~~
                 value = '\\' + c
+            elif c in ('^', '['):
+                # A removed backwards range can leave these first in the set, where `^` would negate it
+                # and `[` would warn of a nested set, so escape them
+                value = '\\' + c
             else:
                 # Anything else
                 value = c
