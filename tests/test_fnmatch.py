@@ -445,7 +445,7 @@ class TestFnMatchTranslate(unittest.TestCase):
         self.assertEqual(p2, [r'^(?s:test[^a-z])\Z', r'^(?s:test[^\-\|a-z])\Z'])
 
         p1, p2 = self.split_translate('test[]][!][][]', flags | fnmatch.U | fnmatch.C)
-        self.assertEqual(p1, [r'^(?s:test[\]][^\]\[]\[\])\Z'])
+        self.assertEqual(p1, [r'^(?s:test[\]][^\][]\[\])\Z'])
         self.assertEqual(p2, [])
 
         p1, p2 = self.split_translate('test[!]', flags)

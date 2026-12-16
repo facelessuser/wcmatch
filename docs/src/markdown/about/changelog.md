@@ -10,9 +10,9 @@
     raise an exception when another class followed, e.g. `[a-[:alpha:][:digit:]]`.
 -   **FIX**: Fix a sequence that starts with a backwards range followed by `^`, e.g. `[b-a^]` or `[b-a^x]`. The
     backwards range was removed, which left the `^` first, so it negated the sequence: `[b-a^]` matched any character
-    instead of only `^`, and `[b-a^x]` matched any character except `x`. A `^` that is not a negation, and a `[` that
-    does not start a POSIX class, are now always escaped, so the output of `translate` changes accordingly. This also
-    stops a `[` left first in the same way, e.g. `[b-a[]`, from making `re` warn of a possible nested set.
+    instead of only `^`, and `[b-a^x]` matched any character except `x`. A `^` left first by a removed backwards range
+    is now escaped, so it stays a character. The same applies to a `[` left first in this way, e.g. `[b-a[]`, which made
+    `re` warn of a possible nested set.
 
 ## 13.0.1
 
