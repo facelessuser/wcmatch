@@ -13,6 +13,8 @@
     instead of only `^`, and `[b-a^x]` matched any character except `x`. A `^` left first by a removed backwards range
     is now escaped, so it stays a character. The same applies to a `[` left first in this way, e.g. `[b-a[]`, which made
     `re` warn of a possible nested set.
+-   **FIX**: Type the return of `pathlib.Path.glob` and `pathlib.Path.rglob` as an `Iterator` of `Path` objects instead
+    of an `Iterable`. Both return a generator, as documented, but type checkers rejected using them with `next()`.
 
 ## 13.0.1
 
