@@ -255,8 +255,8 @@ pat.match('file33.test.txt').groups()
 def escape(pattern):
 ```
 
-The `escape` function will conservatively escape `-`, `!`, `*`, `?`, `(`, `)`, `[`, `]`, `|`, `{`, `}`, and `\` with
-backslashes, regardless of what feature is or is not enabled. It is meant to escape filenames.
+The `escape` function will conservatively escape `-`, `!`, `~`, `*`, `?`, `(`, `)`, `[`, `]`, `|`, `{`, `}`, and `\`
+with backslashes, regardless of what feature is or is not enabled. It is meant to escape filenames.
 
 ```py play
 from wcmatch import fnmatch
@@ -278,7 +278,7 @@ This checks a given filename or `pattern` to see if it is "magic" or not. The ch
 `flags`. Filenames or patterns are expected to be/target full names. This variant of `is_magic` is meant to be run on
 filenames or patterns for file names only. If you need to check patterns with full paths, particularly Windows paths
 that include drive names or UNC sharepoints (which require special logic), it is recommended to use the
-[`glob.escape`](./glob.md#escape) function.
+[`glob.is_magic`](./glob.md#is_magic) function.
 
 ```py play
 fnmatch.is_magic('test')
@@ -375,7 +375,7 @@ While numbers can be padding with leading zeros, padding the numbers does not ac
 number ranges always consume leading zeros, regardless of whether numbers are padding with zeros in the input.
 
 > [!new] New 11.0
-> `NUMRANGE` was added in 6.0.
+> `NUMRANGE` was added in 11.0.
 
 #### `fnmatch.EXTMATCH, fnmatch.E` {: #extmatch}
 

@@ -482,7 +482,7 @@ often the name used in Bash.
 
 #### `pathlib.NODOTDIR, pathlib.Z` {: #nodotdir}
 
-`NOTDOTDIR` fundamentally changes how glob patterns deal with `.` and `..`. This is great if you'd prefer a more Zsh
+`NODOTDIR` fundamentally changes how glob patterns deal with `.` and `..`. This is great if you'd prefer a more Zsh
 feel when it comes to special directory matching. When `NODOTDIR` is enabled, "magic" patterns, such as `.*`, will not
 match the special directories of `.` and `..`. In order to match these special directories, you will have to use
 literal glob patterns of `.` and `..`. This can be used in all glob API functions that accept flags, and will affect
@@ -557,7 +557,7 @@ While numbers can be padding with leading zeros, padding the numbers does not ac
 number ranges always consume leading zeros, regardless of whether numbers are padding with zeros in the input.
 
 > [!new] New 11.0
-> `NUMRANGE` was added in 6.0.
+> `NUMRANGE` was added in 11.0.
 
 #### `pathlib.EXTGLOB, pathlib.E` {: #extglob}
 

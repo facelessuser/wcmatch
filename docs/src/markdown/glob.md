@@ -378,9 +378,8 @@ glob.globmatch('some/path/avoid.txt', ['*/*/*.txt', '!*/*/avoid.txt'], flags=glo
 
 As mentioned, exclusion patterns need to be applied to a inclusion pattern to work, but if it is desired, you can force
 exclusion patterns to assume all files should be filtered with the exclusion pattern(s) with the
-[`NEGATEALL`](#negateall) flag. Essentially, it means if you use a pattern such as `!*.md`, it means if you use a
-pattern such as `!*.md`, it will assume two pattern were given: `*` and `!*.md` (where `**` is specifically treated as
-if [`GLOBSTAR`](#globstar) was enabled).
+[`NEGATEALL`](#negateall) flag. Essentially, it means if you use a pattern such as `!*.md`, it will assume two
+patterns were given: `**` and `!*.md` (where `**` is specifically treated as if [`GLOBSTAR`](#globstar) was enabled).
 
 ```py play
 from wcmatch import glob
@@ -406,7 +405,7 @@ will use that context to determine if the file exists, if it is a directory, doe
 what the pattern is looking vs the current working directory, or if it has symlinks that should not be traversed by
 [`GLOBSTAR`](#globstar).
 
-Here we use [`REALPATH`](#realpath) and can see that `globmatch` now knows that `doc` is a directory.
+Here we use [`REALPATH`](#realpath) and can see that `globmatch` now knows that `docs` is a directory.
 
 ```py play
 from wcmatch import glob
@@ -420,8 +419,8 @@ to use `globmatch`.
 
 ```py play
 from wcmatch import glob
-glob.globmatch('/usr', '**/', flags=glob.G | glob.REALPATH)
-glob.globmatch('/usr', '**/', flags=glob.G)
+glob.globmatch('/usr/', '**/', flags=glob.G | glob.REALPATH)
+glob.globmatch('/usr/', '**/', flags=glob.G)
 ```
 
 If you are using [`REALPATH`](#realpath) and want to evaluate the paths relative to a different directory, you can
@@ -602,8 +601,8 @@ m.filter(['wcmatch/__init__.py', 'wcmatch/glob.py', 'README.md'])
 def escape(pattern, unix=None):
 ```
 
-The `escape` function will conservatively escape `-`, `!`, `*`, `?`, `(`, `)`, `[`, `]`, `|`, `{`, `}`, and `\` with
-backslashes, regardless of what feature is or is not enabled. It is meant to escape path parts (filenames, Windows
+The `escape` function will conservatively escape `-`, `!`, `~`, `*`, `?`, `(`, `)`, `[`, `]`, `|`, `{`, `}`, and `\`
+with backslashes, regardless of what feature is or is not enabled. It is meant to escape path parts (filenames, Windows
 drives, UNC sharepoints) or full paths.
 
 ```py play
@@ -693,6 +692,7 @@ Features                      | Symbols
 Default                       | `?*[]\`
 [`EXTGLOB`](#extglob)         | `()`
 [`BRACE`](#brace)             | `{}`
+[`NUMRANGE`](#numrange)       | `<>`
 [`NEGATE`](#negate)           | `!`
 [`MINUSNEGATE`](#minusnegate) | `-`
 [`SPLIT`](#split)             | `|`
@@ -848,7 +848,7 @@ often the name used in Bash.
 
 #### `glob.NODOTDIR, glob.Z` {: #nodotdir}
 
-`NOTDOTDIR` fundamentally changes how glob patterns deal with `.` and `..`. This is great if you'd prefer a more Zsh
+`NODOTDIR` fundamentally changes how glob patterns deal with `.` and `..`. This is great if you'd prefer a more Zsh
 feel when it comes to special directory matching. When `NODOTDIR` is enabled, "magic" patterns, such as `.*`, will not
 match the special directories of `.` and `..`. In order to match these special directories, you will have to use
 literal glob patterns of `.` and `..`. This can be used in all glob API functions that accept flags, and will affect
@@ -919,7 +919,7 @@ While numbers can be padding with leading zeros, padding the numbers does not ac
 number ranges always consume leading zeros, regardless of whether numbers are padding with zeros in the input.
 
 > [!new] New 11.0
-> `NUMRANGE` was added in 6.0.
+> `NUMRANGE` was added in 11.0.
 
 #### `glob.EXTGLOB, glob.E` {: #extglob}
 
@@ -1108,7 +1108,7 @@ be using [`REALPATH`](#realpath) or the user path will not be expanded.
 ```pycon
 >>> from wcmatch import glob
 >>> glob.globmatch('/home/facelessuser/', '~', flags=glob.GLOBTILDE | glob.REALPATH)
-False
+True
 ```
 
 > [!new] New 6.0
