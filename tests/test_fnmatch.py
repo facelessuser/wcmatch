@@ -1050,12 +1050,17 @@ class TestExtendedCases(unittest.TestCase):
             ('*<->1*1', '1011'),
             ('*a<10->1*1', 'a95500151'),
             ('*<5->*<5->*0', '5100'),
-            ('*<5-100>*0', '100')
+            ('*<5-100>*0', '100'),
+            ('<0->*<0->.log', '100.log'),
+            ('<0-><5-5>*', '125'),
+            ('<10-><5-5>*0', '10050'),
+            ('cam<0-9>*<0-59>.jpg', 'cam0059.jpg')
         ):
             with self.subTest(pattern=pattern, name=name):
                 self.assertTrue(fnmatch.fnmatch(name, pattern, flags=flags))
 
         self.assertFalse(fnmatch.fnmatch('40', '*<5->*0', flags=flags))
+        self.assertFalse(fnmatch.fnmatch('1.log', '<0->*<0->.log', flags=flags))
 
     def test_and(self):
         """Test reduction of the `@` group and other groups."""

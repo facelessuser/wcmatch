@@ -393,6 +393,10 @@ class AtomicStar(str):
     """Track `*` as needing to be an atomic `*`."""
 
 
+class NumRange(str):
+    """Track a number range, which can match text of different lengths."""
+
+
 class Lengths(dict[int, str]):
     """
     The lengths of text that a piece can match, with a regular expression for text of each length.
@@ -1105,6 +1109,8 @@ class WcParse(Generic[AnyStr]):
         # No path component comes before the one being parsed, so an empty path can still match, as for Bash
         self.first_component = False
         self.emitted_star = -1
+        # Where the path component being parsed starts in the pattern's pieces
+        self.component_start = 0
         # Where the last `globstar` was stored, if the text after it can be made atomic, and the stretches between
         # `globstar`s that can be made atomic as the indexes of their first and last pieces.
         self.globstar_index = -1
@@ -2539,12 +2545,26 @@ class WcParse(Generic[AnyStr]):
         and `*` and `?` groups are dropped.
 
         A number range can match text of different lengths, but it is allowed as it
-        tries the shortest number first (see `range_to_regex`).
+        tries the shortest number first (see `range_to_regex`). For the same reason, the text
+        before the first star is made atomic if it has a number range, as the first star can
+        absorb any digits the range leaves. Otherwise, the range could backtrack against the
+        stars and the ranges that follow.
         """
 
         # No stars were emitted; nothing to do.
         if self.emitted_star == -1:
             return
+
+        # Make the text before the first star atomic if it has a number range, and nothing else of variable length
+        first = self.component_start
+        if 0 <= first < self.emitted_star:
+            prefix = parts[first:self.emitted_star]
+            if any(isinstance(part, NumRange) for part in prefix) and not any(
+                isinstance(part, (InvPlaceholder, ExtPromote)) or (isinstance(part, ExtGroup) and part.width is None)
+                for part in prefix
+            ):
+                parts[first] = f'(?>{parts[first]}'
+                parts[self.emitted_star - 1] = f'{parts[self.emitted_star - 1]})'
 
         # Create atomic groups that contain the current star up to the next star
         start = -1
@@ -2615,9 +2635,14 @@ class WcParse(Generic[AnyStr]):
             root_specified or has_drive or (self.pathname and (self.matchbase or self.extmatchbase))
         )
 
+        self.component_start = len(current)
         for c in i:
 
             index = i.index
+
+            # Note where a path component starts, so the text before its first `*` can be found
+            if self.after_start:
+                self.component_start = len(current)
 
             # With `DOTMATCH`, a component of dots followed by something that can match nothing or a dot, like `.*`, can
             # match `.` and `..`, which a `globstar` cannot absorb, unless `NODOTDIR` is enabled
@@ -2664,7 +2689,7 @@ class WcParse(Generic[AnyStr]):
                 else:
                     current.append(self.sep)
             elif self.numrange and c == '<':
-                current.append(self._handle_numrange(i))
+                current.append(NumRange(self._handle_numrange(i)))
             elif c == '\\':
                 index = i.index
                 try:
