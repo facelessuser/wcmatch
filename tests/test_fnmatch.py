@@ -239,6 +239,17 @@ class TestFnMatch:
         [R'[a-\]-0]', ']', False, 0],
         [R'[!a-\]-0]', ']', True, 0],
 
+        # A `^` left first by a removed backwards range is a character, not a negation
+        ['[b-a^]', '^', True, 0],
+        ['[b-a^]', 'a', False, 0],
+        [R'[a-\]^]', 'a', False, 0],
+        ['[--!^]', 'a', False, 0],
+        ['[b-a^x]', 'x', True, 0],
+        ['[b-a^x]', 'a', False, 0],
+        ['[b-a^-z]', 'z', True, 0],
+        ['[!b-a^]', '^', False, 0],
+        [b'[b-a^]', b'a', False, 0],
+
         # Escaped slashes are just slashes as they aren't treated special beyond normalization.
         [R'a\/b', ('a/b' if util.is_case_sensitive() else 'a\\b'), True, 0],
         [R'a\/b', 'a/b', True, fnmatch.U],
@@ -464,6 +475,12 @@ class TestFnMatchTranslate(unittest.TestCase):
 
         p1 = self.split_translate('test[[:upper:]|]', flags=flags)[0]
         self.assertEqual(p1, ['^(?s:test[A-Z\\|])\\Z'])
+
+    def test_removed_range_first_char(self):
+        """Test that a character left first by a removed backwards range stays a character."""
+
+        self.assertEqual(fnmatch.translate('[b-a^]', flags=self.flags | fnmatch.U | fnmatch.C), ([r'^(?s:[\^])\Z'], []))
+        self.assertEqual(fnmatch.translate('[b-a[]', flags=self.flags | fnmatch.U | fnmatch.C), ([r'^(?s:[\[])\Z'], []))
 
     def test_posix_range(self):
         """Test posix range."""

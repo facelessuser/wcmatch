@@ -8,6 +8,11 @@
     parsed, so `[a-\}-x]` matches the same characters as `[a-}-x]`. Also, what follows a POSIX class that ends a range
     is no longer treated as the end of that range, which could drop the class and the hyphen, e.g. `[&-[:alpha:]&]`, or
     raise an exception when another class followed, e.g. `[a-[:alpha:][:digit:]]`.
+-   **FIX**: Fix a sequence that starts with a backwards range followed by `^`, e.g. `[b-a^]` or `[b-a^x]`. The
+    backwards range was removed, which left the `^` first, so it negated the sequence: `[b-a^]` matched any character
+    instead of only `^`, and `[b-a^x]` matched any character except `x`. A `^` left first by a removed backwards range
+    is now escaped, so it stays a character. The same applies to a `[` left first in this way, e.g. `[b-a[]`, which made
+    `re` warn of a possible nested set.
 -   **FIX**: Type the return of `pathlib.Path.glob` and `pathlib.Path.rglob` as an `Iterator` of `Path` objects instead
     of an `Iterable`. Both return a generator, as documented, but type checkers rejected using them with `next()`.
 
