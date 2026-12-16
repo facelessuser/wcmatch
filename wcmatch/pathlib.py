@@ -6,7 +6,7 @@ import os
 from . import glob
 from . import _wcparse
 from . import util
-from typing import Iterable, Any, Sequence
+from typing import Iterator, Any, Sequence
 
 __all__ = (
     "CASE", "IGNORECASE", "RAWCHARS", "DOTGLOB", "DOTMATCH",
@@ -201,7 +201,7 @@ class Path(pathlib.Path):
         flags: int = 0,
         limit: int = _wcparse.PATTERN_LIMIT,
         exclude: str | Sequence[str] | None = None
-    ) -> Iterable['Path']:
+    ) -> Iterator['Path']:
         """
         Search the file system.
 
@@ -231,7 +231,7 @@ class Path(pathlib.Path):
         flags: int = 0,
         limit: int = _wcparse.PATTERN_LIMIT,
         exclude: str | Sequence[str] | None = None
-    ) -> Iterable['Path']:
+    ) -> Iterator['Path']:
         """
         Recursive glob.
 

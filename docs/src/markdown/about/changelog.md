@@ -8,6 +8,8 @@
     parsed, so `[a-\}-x]` matches the same characters as `[a-}-x]`. Also, what follows a POSIX class that ends a range
     is no longer treated as the end of that range, which could drop the class and the hyphen, e.g. `[&-[:alpha:]&]`, or
     raise an exception when another class followed, e.g. `[a-[:alpha:][:digit:]]`.
+-   **FIX**: Type the return of `pathlib.Path.glob` and `pathlib.Path.rglob` as an `Iterator` of `Path` objects instead
+    of an `Iterable`. Both return a generator, as documented, but type checkers rejected using them with `next()`.
 
 ## 13.0.1
 
