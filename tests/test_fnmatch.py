@@ -479,8 +479,8 @@ class TestFnMatchTranslate(unittest.TestCase):
     def test_removed_range_first_char(self):
         """Test that a character left first by a removed backwards range stays a character."""
 
-        self.assertEqual(fnmatch.translate('[b-a^]', flags=self.flags), ([r'^(?s:[\^])\Z'], []))
-        self.assertEqual(fnmatch.translate('[b-a[]', flags=self.flags), ([r'^(?s:[\[])\Z'], []))
+        self.assertEqual(fnmatch.translate('[b-a^]', flags=self.flags | fnmatch.U | fnmatch.C), ([r'^(?s:[\^])\Z'], []))
+        self.assertEqual(fnmatch.translate('[b-a[]', flags=self.flags | fnmatch.U | fnmatch.C), ([r'^(?s:[\[])\Z'], []))
 
     def test_posix_range(self):
         """Test posix range."""
