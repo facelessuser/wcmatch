@@ -9,6 +9,7 @@ import pathlib as pypathlib
 import pickle
 import warnings
 import shutil
+import typing
 
 # Below is general helper stuff that Python uses in `unittests`.  As these
 # not meant for users, and could change without notice, include them
@@ -170,6 +171,16 @@ class TestGlob(unittest.TestCase):
         orig = [pathlib.Path(x) for x in glob.iglob('**/*.md', flags=glob.GLOBSTAR)]
         results = list(pathlib.Path('').glob('**/*.md', flags=glob.GLOBSTAR))
         self.assertEqual(orig, results)
+
+    def test_iterator_return_type(self):
+        """`glob` and `rglob` return iterators, as `iglob` does, so `next()` can be used on what they return."""
+
+        for method in (pathlib.Path.glob, pathlib.Path.rglob):
+            self.assertEqual(typing.get_type_hints(method)['return'], typing.Iterator[pathlib.Path])
+
+        p = pathlib.Path('docs')
+        self.assertEqual(next(p.glob('**/*.md', flags=pathlib.GLOBSTAR)).suffix, '.md')
+        self.assertEqual(next(p.rglob('*.md')).suffix, '.md')
 
 
 class TestPathSubclass:
