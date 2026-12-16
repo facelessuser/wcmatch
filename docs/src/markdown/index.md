@@ -109,7 +109,7 @@ based issues. Often, the more powerful and expressive the feature, the more susc
 
     Translating `!(...)` copies the text that follows an inverse group into the group, so the regular expression for
     patterns with many chained or nested inverse groups, such as `!(a*)!(a*)!(a*)`, grows exponentially with the number
-    of groups. Before 13.1, a pattern under 100 bytes could use gigabytes of memory while it was being translated, no
+    of groups. Before 13.0.1, a pattern under 100 bytes could use gigabytes of memory while it was being translated, no
     matter how small the input limits were. Translation is now refused with an exception, before the text is built,
     once the regular expression for inverse groups passes `100000` characters. Applications that accept patterns from
     untrusted sources should still be prepared to handle that exception, as with the multi-pattern limit.

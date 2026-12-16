@@ -342,7 +342,7 @@ While numbers can be padding with leading zeros, padding the numbers does not ac
 number ranges always consume leading zeros, regardless of whether numbers are padding with zeros in the input.
 
 > [!new] New 11.0
-> `NUMRANGE` was added in 6.0.
+> `NUMRANGE` was added in 11.0.
 
 #### `wcmatch.EXTMATCH, wcmatch.E` {: #extmatch}
 
