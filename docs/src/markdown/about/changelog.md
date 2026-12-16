@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+-   **FIX**: Fix a sequence with a hyphen right after a range that ends with an escaped character, e.g. `[a-\}-x]` or
+    `[a-\]-0]`. The hyphen was treated as a range delimiter instead of a character, so the pattern matched the wrong
+    characters, or raised an exception, e.g. `[a-\}-x0]`. The escape no longer changes how the rest of the sequence is
+    parsed, so `[a-\}-x]` matches the same characters as `[a-}-x]`. Also, what follows a POSIX class that ends a range
+    is no longer treated as the end of that range, which could drop the class and the hyphen, e.g. `[&-[:alpha:]&]`, or
+    raise an exception when another class followed, e.g. `[a-[:alpha:][:digit:]]`.
+
 ## 13.0.1
 
 -   **FIX**: Require `bracex` 3.3 for additional bug fixes.

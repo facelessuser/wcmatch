@@ -1682,6 +1682,8 @@ class WcParse(Generic[AnyStr]):
             if c == '[':
                 last_posix = self._handle_posix(i, result, end_range)
                 if last_posix:
+                    # A class cannot end a range, so `_handle_posix` made the hyphen literal and the range is closed.
+                    end_range = 0
                     c = next(i)
                     continue
 
@@ -1708,6 +1710,9 @@ class WcParse(Generic[AnyStr]):
                 if self._sequence_range_check(result, value):
                     removed = True
                 end_range = 0
+                # An escaped end char spans two characters, so the character after it
+                # (which cannot be a range delimiter) is only known now.
+                escape_hyphen = i.index
             else:
                 result.append(value)
 
