@@ -296,7 +296,7 @@ class WcMatch(Generic[AnyStr]):
                 except Exception:
                     dirs.remove(name)
                     value = self.on_error(base, name)
-                    if value is not None:  # pragma: no cover
+                    if value is not None:
                         yield value
 
                 if self.is_aborted():
