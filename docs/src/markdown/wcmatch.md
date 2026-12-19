@@ -239,7 +239,7 @@ provide additional validation if required.
 When a file that must be skipped is encountered (a file that doesn't pass validation), it is sent to `on_skip`. Here you
 could abort the search, store away information, or even create a special skip record to return. It is advised to create
 a special type for skip returns so that you can identify them when they are returned via [`match`](#match) or
-[`imatch`](#imatch).
+[`imatch`](#imatch). Only `None` suppresses a record. For example, returning `0` adds `0` to the results.
 
 #### `WcMatch.on_error` {: #on_error}
 
@@ -250,9 +250,10 @@ a special type for skip returns so that you can identify them when they are retu
         return None
 ```
 
-When accessing or processing a file throws an error, it is sent to `on_error`. Here you could abort the search, store
-away information, or even create a special error record to return. It is advised to create a special type for error
-returns so that you can identify them when they are returned via [`match`](#match) or [`imatch`](#imatch).
+When validation raises an exception for a file or directory, `on_error` receives its base path and name. Here you
+could abort the search, store information, or return an error record. Use a distinct type for these records so you can
+identify them in the results of [`match`](#match) or [`imatch`](#imatch). As with [`on_skip`](#on_skip), only `None`
+suppresses a record. Even an empty string appears in the results.
 
 #### `WcMatch.on_match` {: #on_match}
 
