@@ -703,6 +703,39 @@ def test_unc_root_filepathname(monkeypatch, as_bytes, trailing_separator):
     assert result == [os.path.join(root, name)]
 
 
+def test_falsy_skip_record(tmp_path):
+    """Only None suppresses a skip record."""
+
+    (tmp_path / 'skip.txt').touch()
+    walker = wcmatch.WcMatch(str(tmp_path), '*.py')
+    walker.on_skip = lambda base, name: 0
+
+    assert walker.match() == [0]
+    assert walker.get_skipped() == 1
+
+
+@pytest.mark.parametrize('directory', [False, True])
+def test_falsy_error_record(tmp_path, directory):
+    """Return an empty error record for either kind of validation failure."""
+
+    def fail(base, name):
+        """Simulate an error without depending on file permissions."""
+
+        raise OSError(name)
+
+    walker = wcmatch.WcMatch(str(tmp_path), '*.txt', flags=wcmatch.RECURSIVE)
+    if directory:
+        (tmp_path / 'sub').mkdir()
+        (tmp_path / 'sub' / 'nested.txt').touch()
+        walker.on_validate_directory = fail
+    else:
+        (tmp_path / 'file.txt').touch()
+        walker.on_validate_file = fail
+    walker.on_error = lambda base, name: ''
+
+    assert list(walker.imatch()) == ['']
+
+
 @pytest.mark.parametrize('slash', ['/', r'\/', r'\/\/'])
 def test_escaped_slash_anchors_pattern(tmp_path, slash):
     """A leading slash anchors a pattern to the root directory whether it is escaped or not."""
