@@ -2317,6 +2317,30 @@ class TestGlobMatchSpecial(unittest.TestCase):
         # A range with no upper bound must not be greedy
         self.assertIn('[1-9][0-9]{1,}?', glob.translate('<5->', flags=flags)[0][0])
 
+        # The text before the first star of a component is atomic if it has a number range
+        for pattern, count in (
+            ('<0->*<0->.log', 1),
+            ('a?<1-5>*x', 1),
+            ('a/<0->*<0->.log', 1),
+            ('<1-5>/<0->*<0->/b*c', 1),
+            ('<0->*<0->*.log', 2),
+            ('<0->.log', 0),
+            ('a*<0->.log', 0),
+            ('<0-><0->', 0)
+        ):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(glob.translate(pattern, flags=flags)[0][0].count('(?>'), count)
+
+        # The atomic group starts after the path separator
+        self.assertIn('[/]+(?>0*?', glob.translate('a/<0->*', flags=flags)[0][0])
+
+        # Not if the text also has an extended group of variable length
+        flags |= glob.EXTGLOB
+        for pattern in ('<0->@(a|bb)*x', '!(a)<0->*x', '+(a)<0->*x'):
+            with self.subTest(pattern=pattern):
+                self.assertNotIn('(?>', glob.translate(pattern, flags=flags)[0][0])
+        self.assertEqual(glob.translate('@(a|b)<0->*x', flags=flags)[0][0].count('(?>'), 1)
+
     def test_atomic_stars_number_ranges_equivalence(self):
         """Test patterns with number ranges produce the same results as the unoptimized expression."""
 
@@ -2329,7 +2353,13 @@ class TestGlobMatchSpecial(unittest.TestCase):
             '*a<10->1*1',
             '*<1->?*<->*1',
             '*0*<5->*0*<5-10>*a',
-            '*<5-100>*0*<-10>?*1'
+            '*<5-100>*0*<-10>?*1',
+            '<0->*<0->0',
+            '<0-><5-5>*',
+            '<1-><1->*1*<5->',
+            '0<5-10>?*<->',
+            'a<10->*1',
+            '<-10>0*<0-5>a'
         ):
             with self.subTest(pattern=pattern):
                 regex = glob.translate(pattern, flags=flags)[0][0]
@@ -3623,6 +3653,23 @@ class TestPerformance(unittest.TestCase):
         self.assertFalse(glob.globmatch('_1' * 500 + '.log', pattern, flags=flags))
         self.assertLess(time.perf_counter() - start, 2)
         self.assertTrue(glob.globmatch('_1' * 500 + '.csv', pattern, flags=flags))
+
+    def test_performance_number_ranges_before_first_star(self):
+        """Test performance of a number range before the first star and another in the last segment."""
+
+        flags = glob.FORCEUNIX | glob.NUMRANGE | glob.GLOBSTAR
+
+        # This takes many seconds if the range before the star can backtrack against it and the last range
+        for pattern, path in (
+            ('<0->*<0->.log', '1' * 2000 + '.txt'),
+            ('**/<0->*<0->.log', 'a/' + '1' * 2000 + '.txt'),
+            ('cam<0-9>*<0-59>.jpg', 'cam' + '0' * 2000 + '.png')
+        ):
+            with self.subTest(pattern=pattern):
+                start = time.perf_counter()
+                self.assertFalse(glob.globmatch(path, pattern, flags=flags))
+                self.assertLess(time.perf_counter() - start, 2)
+        self.assertTrue(glob.globmatch('1' * 2000 + '.log', '<0->*<0->.log', flags=flags))
 
 
 @pytest.mark.parametrize('pattern', ['?(a)*', '*(a)?hidden', '@(a|)[.]hidden', '+(a|)*'])

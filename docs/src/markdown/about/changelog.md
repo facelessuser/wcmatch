@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+-   **FIX**: Fix a pattern with a number range before the first `*` of a path component and another range after the
+    last `*`, e.g. `<0->*<0->.log` or `cam<0-9>*<0-59>.jpg`, taking a long time to reject a long name, with
+    `NUMRANGE`. The time grew with the cube of the length of the name. The text before the first `*` is now made
+    atomic when it has a number range, as the text between two `*` already was, unless it also has an extended group of
+    variable length.
 -   **FIX**: Fix a sequence with a hyphen right after a range that ends with an escaped character, e.g. `[a-\}-x]` or
     `[a-\]-0]`. The hyphen was treated as a range delimiter instead of a character, so the pattern matched the wrong
     characters, or raised an exception, e.g. `[a-\}-x0]`. The escape no longer changes how the rest of the sequence is
