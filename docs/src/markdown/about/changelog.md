@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 13.0.2
 
+-   **FIX**: Require `bracex` 3.4 for latest bug fixes.
 -   **FIX**: Fix a pattern with a number range before the first `*` of a path component and another range after the
     last `*`, e.g. `<0->*<0->.log` or `cam<0-9>*<0-59>.jpg`, taking a long time to reject a long name, with
     `NUMRANGE`. The time grew with the cube of the length of the name. The text before the first `*` is now made
