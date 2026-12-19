@@ -114,6 +114,22 @@ based issues. Often, the more powerful and expressive the feature, the more susc
     once the regular expression for inverse groups passes `100000` characters. Applications that accept patterns from
     untrusted sources should still be prepared to handle that exception, as with the multi-pattern limit.
 
+-   The `NUMRANGE` flag allows number ranges, such as `<1-100>` or `<0->`, which can match different amounts of digits.
+    When several ranges can match the same digits, the regular expression engine may try every way of splitting the
+    digits between them before it gives up. Each additional range can multiply the work by the length of the digits.
+
+    We avoid this in many cases when there is a `*` between the ranges, such as `<0->*<0->.log`, but not when ranges are
+    right next to each other, such as `<0-><0-><0->.log`, or are only separated by something that can also match a
+    digit, such as `<0->?<0->?<0->.log`. Ranges with an upper limit are affected as well, as they accept any number of
+    leading zeros. These patterns can take seconds to reject a name with a thousand digits, and more ranges need fewer
+    digits.
+
+    Combining ranges with extended groups that can match digits, such as `+(1)<0->*<0->.log`, can be much slower, and
+    can take around a second with a name of only a few hundred characters.
+
+    Separating ranges with a character that is not a digit, such as `<0->-<0->-<0->.log`, avoids the issue. If patterns
+    come from untrusted sources, and slow matching cannot be tolerated, do not enable `NUMRANGE`.
+
 -   The `GLOBSTAR` flag allows `**` to match any number of directories. When a pattern has several `**` with text
     between them, such as `**/src/**/test/**/*.py`, and a long path does not match it, the regular expression engine
     may try every way of splitting the path between the `**` before it gives up. Each `**` can multiply the work by
