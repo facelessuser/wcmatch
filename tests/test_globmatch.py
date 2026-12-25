@@ -843,6 +843,38 @@ def test_globstar_symlink_trailing_separators(tmp_path, monkeypatch, as_bytes):
             assert glob.globmatch(path, pattern, root_dir=root, flags=flags | glob.FOLLOW)
 
 
+@pytest.mark.parametrize(
+    ('pattern', 'entry', 'nested'),
+    [
+        ('**', True, False),
+        ('dir/**/', True, False),
+        ('**/**', True, False),
+        ('**/*', True, False),
+        ('**/link/**', True, True),
+        ('**/sub', False, False),
+        ('***/sub', False, True)
+    ]
+)
+def test_symlink_repeated_separators(tmp_path, pattern, entry, nested):
+    """The number, and kind, of separators in a path should not change how a real symlink is matched."""
+
+    (tmp_path / 'dir' / 'real' / 'sub').mkdir(parents=True)
+    try:
+        (tmp_path / 'dir' / 'link').symlink_to('real', target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip('Directory symlinks are unavailable')
+
+    root = str(tmp_path)
+    flags = glob.GLOBSTARLONG | glob.REALPATH
+
+    # On Windows, this also covers `\\` and a mix of both separators
+    seps = ['/', '//', '///', os.sep, os.sep * 2, '/' + os.sep]
+    for parts, expected in ((('dir', 'link'), entry), (('dir', 'link', 'sub'), nested)):
+        for sep, end in itertools.product(seps, ['', *seps]):
+            filename = sep.join(parts) + end
+            assert glob.globmatch(filename, pattern, root_dir=root, flags=flags) is expected, filename
+
+
 @pytest.mark.parametrize('as_bytes', [False, True])
 def test_globfilter_checks_each_directory_for_symlinks_once(tmp_path, monkeypatch, as_bytes):
     """File names that share directories should not cause those directories to be checked again."""
