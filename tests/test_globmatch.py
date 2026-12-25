@@ -806,6 +806,44 @@ def test_globstar_symlink_prefix(tmp_path, monkeypatch, as_bytes, pattern, link)
 
 
 @pytest.mark.parametrize('as_bytes', [False, True])
+def test_globstar_symlink_trailing_separators(tmp_path, monkeypatch, as_bytes):
+    """A symlink entry itself should match globstar regardless of trailing separator count."""
+
+    (tmp_path / 'dir' / 'link' / 'sub').mkdir(parents=True)
+    (tmp_path / 'dir' / 'link' / 'file.txt').write_text('')
+    root = str(tmp_path)
+    link_path = os.path.normpath(str(tmp_path / 'dir' / 'link'))
+    entry_paths = ['dir/link', 'dir/link/', 'dir/link//', 'dir/link///', 'dir//link//']
+    entry_patterns = ['**', '**/', 'dir/**', 'dir/**/']
+    nested_dir_paths = ['dir/link/sub', 'dir/link/sub/', 'dir/link/sub//']
+    nested_file_paths = ['dir/link/file.txt']
+    if as_bytes:
+        root = os.fsencode(root)
+        link_path = os.fsencode(link_path)
+        entry_paths = [os.fsencode(p) for p in entry_paths]
+        entry_patterns = [os.fsencode(p) for p in entry_patterns]
+        nested_dir_paths = [os.fsencode(p) for p in nested_dir_paths]
+        nested_file_paths = [os.fsencode(p) for p in nested_file_paths]
+
+    monkeypatch.setattr('wcmatch.util.is_link', lambda path: os.path.normpath(path) == link_path)
+    flags = glob.GLOBSTAR | glob.REALPATH
+
+    for pattern in entry_patterns:
+        for path in entry_paths:
+            assert glob.globmatch(path, pattern, root_dir=root, flags=flags)
+
+    for pattern in entry_patterns:
+        for path in nested_dir_paths:
+            assert not glob.globmatch(path, pattern, root_dir=root, flags=flags)
+            assert glob.globmatch(path, pattern, root_dir=root, flags=flags | glob.FOLLOW)
+
+    for pattern in (entry_patterns[0], entry_patterns[2]):
+        for path in nested_file_paths:
+            assert not glob.globmatch(path, pattern, root_dir=root, flags=flags)
+            assert glob.globmatch(path, pattern, root_dir=root, flags=flags | glob.FOLLOW)
+
+
+@pytest.mark.parametrize('as_bytes', [False, True])
 def test_globfilter_checks_each_directory_for_symlinks_once(tmp_path, monkeypatch, as_bytes):
     """File names that share directories should not cause those directories to be checked again."""
 

@@ -123,15 +123,15 @@ class _Match(Generic[AnyStr]):
         split = (RE_WIN_SPLIT if is_win else RE_SPLIT)[self.ptype]  # type: Any
         strip = (RE_WIN_STRIP if is_win else RE_STRIP)[self.ptype]  # type: Any
 
-        end = len(filename) - 1
+        end = len(filename.rstrip(strip))
         for i, star in enumerate(m.groups(), 1):
             if star:
-                # A globstar group that reaches the end of the path either stops just
-                # before the final separator of a directory, or extends to the end of
-                # a file's name. Its last component is the matched entry itself, which
+                # A globstar group that reaches the end of the path either stops before
+                # any trailing separators of a directory, or extends to the end of a
+                # file's name. Its last component is the matched entry itself, which
                 # may be a symlink: only symlinks in earlier components mean the
                 # globstar actually traversed a link.
-                at_end = m.end(i) == end or m.end(i) == len(filename)
+                at_end = m.end(i) >= end
                 parts = split.split(star.strip(strip))
                 base = os.path.join(root, filename[:m.start(i)])
                 cursor = m.start(i)
