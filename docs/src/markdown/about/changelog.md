@@ -1,5 +1,12 @@
 # Changelog
 
+## 13.0.3
+
+-   **FIX**: Fix a pattern with a `**` (`GLOBSTAR`) taking a long time to reject a path that has a long run of
+    separators, e.g. `src/**/` with `src` followed by a thousand `/` and a name. The time grew with the cube of the
+    length of the run if the pattern ended with `**/`, and with the square of it if anything else followed the `**`. A
+    run of separators can no longer be split between a `**` and what follows it, so the time now grows linearly.
+
 ## 13.0.2
 
 -   **FIX**: Require `bracex` 3.4 for latest bug fixes.
