@@ -88,6 +88,28 @@ def test_realpath_root_relative_to_dir_fd(tmp_path, root_kind):
         os.close(dir_fd)
 
 
+def test_match_without_filesystem_state(monkeypatch):
+    """Plain matching and filtering do not need a filesystem matcher per filename."""
+
+    original = _wcmatch._Match
+    calls = []
+
+    def count_matches(*args, **kwargs):
+        calls.append(args[0])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(_wcmatch, '_Match', count_matches)
+
+    matcher = glob.compile('*.txt', exclude='skip*')
+    names = [pathlib.Path('keep.txt'), pathlib.Path('skip.txt'), pathlib.Path('other.py')]
+    assert matcher.match(names[0])
+    assert not matcher.match(names[1])
+    matches = matcher.filter(iter(names))
+    assert matches == [names[0]]
+    assert matches[0] is names[0]
+    assert not calls
+
+
 def test_realpath_filter_checks_root_once(tmp_path, monkeypatch):
     """The root is the same for every file name, so filtering should only validate it once."""
 
