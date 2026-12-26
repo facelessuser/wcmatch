@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+-   **FIX**: Speed up file name matching and filtering without `REALPATH`. These operations no longer allocate a
+    separate matcher for each name.
+
 ## 13.0.2
 
 -   **FIX**: Require `bracex` 3.4 for latest bug fixes.
