@@ -84,15 +84,13 @@ def root_is_dir(root: AnyStr | None, dir_fd: int | None = None) -> bool:
 
 
 class _Match(Generic[AnyStr]):
-    """Match the given pattern."""
+    """Match a filename against the filesystem."""
 
     def __init__(
         self,
         filename: AnyStr,
         include: tuple[Pattern[AnyStr], ...],
         exclude: tuple[Pattern[AnyStr], ...] | None,
-        real: bool,
-        path: bool,
         follow: bool
     ) -> None:
         """Initialize."""
@@ -100,8 +98,6 @@ class _Match(Generic[AnyStr]):
         self.filename = filename  # type: AnyStr
         self.include = include  # type: tuple[Pattern[AnyStr], ...]
         self.exclude = exclude  # type: tuple[Pattern[AnyStr], ...] | None
-        self.real = real
-        self.path = path
         self.follow = follow
         self.ptype: Literal[0, 1] = util.BYTES if isinstance(self.filename, bytes) else util.UNICODE
 
@@ -276,71 +272,55 @@ class _Match(Generic[AnyStr]):
         which paths are symlinks between the file names matched in a single operation.
         """
 
-        if self.real:
-            if isinstance(self.filename, bytes):
-                root = root_dir if root_dir is not None else b'.'  # type: AnyStr
-            else:
-                root = root_dir if root_dir is not None else '.'
+        if isinstance(self.filename, bytes):
+            root = root_dir if root_dir is not None else b'.'  # type: AnyStr
+        else:
+            root = root_dir if root_dir is not None else '.'
 
-            if dir_fd is not None and not SUPPORT_DIR_FD:
-                dir_fd = None
+        if dir_fd is not None and not SUPPORT_DIR_FD:
+            dir_fd = None
 
-            if not isinstance(self.filename, type(root)):
-                raise TypeError(
-                    "The filename and root directory should be of the same type, not {} and {}".format(
-                        type(self.filename), type(root_dir)
-                    )
+        if not isinstance(self.filename, type(root)):
+            raise TypeError(
+                "The filename and root directory should be of the same type, not {} and {}".format(
+                    type(self.filename), type(root_dir)
                 )
+            )
 
-            if self.include and not isinstance(self.include[0].pattern, type(self.filename)):
-                raise TypeError(
-                    "The filename and pattern should be of the same type, not {} and {}".format(
-                        type(self.filename), type(self.include[0].pattern)
-                    )
+        if self.include and not isinstance(self.include[0].pattern, type(self.filename)):
+            raise TypeError(
+                "The filename and pattern should be of the same type, not {} and {}".format(
+                    type(self.filename), type(self.include[0].pattern)
                 )
+            )
 
-            re_mount = (RE_WIN_MOUNT if util.platform() == "windows" else RE_MOUNT)[self.ptype]  # type: Pattern[AnyStr]  # type: ignore[assignment]
-            is_abs = re_mount.match(self.filename) is not None
+        re_mount = (RE_WIN_MOUNT if util.platform() == "windows" else RE_MOUNT)[self.ptype]  # type: Pattern[AnyStr]  # type: ignore[assignment]
+        is_abs = re_mount.match(self.filename) is not None
 
-            if is_abs:
-                exists = os.path.lexists(self.filename)
+        if is_abs:
+            exists = os.path.lexists(self.filename)
+        else:
+            if root_ok is None:
+                root_ok = root_is_dir(root, dir_fd)
+
+            if not root_ok:
+                exists = False
+            elif dir_fd is None:
+                exists = os.path.lexists(os.path.join(root, self.filename))
             else:
-                if root_ok is None:
-                    root_ok = root_is_dir(root, dir_fd)
-
-                if not root_ok:
+                try:
+                    os.lstat(os.path.join(root, self.filename), dir_fd=dir_fd)
+                except (OSError, ValueError):  # pragma: no cover
                     exists = False
-                elif dir_fd is None:
-                    exists = os.path.lexists(os.path.join(root, self.filename))
                 else:
-                    try:
-                        os.lstat(os.path.join(root, self.filename), dir_fd=dir_fd)
-                    except (OSError, ValueError):  # pragma: no cover
-                        exists = False
-                    else:
-                        exists = True
+                    exists = True
 
-            if exists:
-                if symlinks is None:
-                    symlinks = {}
-                return self._match_real(symlinks, root, dir_fd)
-            else:
-                return False
-
-        matched = False
-        for pattern in self.include:
-            if pattern.fullmatch(self.filename):
-                matched = True
-                break
-
-        if matched:
-            matched = True
-            if self.exclude:
-                for pattern in self.exclude:
-                    if pattern.fullmatch(self.filename):
-                        matched = False
-                        break
-        return matched
+        if exists:
+            if symlinks is None:
+                symlinks = {}
+            return self._match_real(symlinks, root, dir_fd)
+        else:
+            return False
 
 
 class WcRegexp(util.Immutable, Generic[AnyStr]):
@@ -417,6 +397,21 @@ class WcRegexp(util.Immutable, Generic[AnyStr]):
             self._follow != other._follow
         )
 
+    def _match(self, filename: AnyStr) -> bool:
+        """Match without consulting the filesystem."""
+
+        for pattern in self._include:
+            if pattern.fullmatch(filename):
+                break
+        else:
+            return False
+
+        if self._exclude:
+            for pattern in self._exclude:
+                if pattern.fullmatch(filename):
+                    return False
+        return True
+
     def match(
         self,
         filename: AnyStr | os.PathLike[AnyStr],
@@ -425,17 +420,12 @@ class WcRegexp(util.Immutable, Generic[AnyStr]):
     ) -> bool:
         """Filter filenames."""
 
-        return _Match(
-            os.fspath(filename),
-            self._include,
-            self._exclude,
-            self._real,
-            self._path,
-            self._follow
-        ).match(
-            root_dir=os.fspath(root_dir) if root_dir is not None else None,
-            dir_fd=dir_fd
-        )
+        name = os.fspath(filename)
+        rdir = os.fspath(root_dir) if root_dir is not None else None
+        if not self._real:
+            return self._match(name)
+
+        return _Match(name, self._include, self._exclude, self._follow).match(root_dir=rdir, dir_fd=dir_fd)
 
     @overload
     def filter(
@@ -473,8 +463,11 @@ class WcRegexp(util.Immutable, Generic[AnyStr]):
         """Filter filenames."""
 
         rdir = os.fspath(root_dir) if root_dir is not None else None
+        if not self._real:
+            return [filename for filename in filenames if self._match(os.fspath(filename))]
+
         # The root is the same for every file name, so only check it once.
-        root_ok = root_is_dir(rdir, dir_fd) if self._real else None
+        root_ok = root_is_dir(rdir, dir_fd)
         # File names often share directories, so only check each one for being a symlink once per call.
         symlinks = {}  # type: dict[tuple[int | None, AnyStr], bool]
         matches = [
@@ -484,8 +477,6 @@ class WcRegexp(util.Immutable, Generic[AnyStr]):
                 os.fspath(filename),
                 self._include,
                 self._exclude,
-                self._real,
-                self._path,
                 self._follow
             ).match(
                 root_dir=rdir,
