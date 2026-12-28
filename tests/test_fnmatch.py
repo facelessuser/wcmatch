@@ -1696,3 +1696,25 @@ def test_group_explicit_dot_names(pattern, matches, flags):
     """A literal dot that starts a name matches with or without `DOTMATCH`, even in a group."""
 
     assert fnmatch.filter(DOT_NAMES, pattern, flags=flags | fnmatch.EXTMATCH | fnmatch.FORCEUNIX) == matches
+
+
+@pytest.mark.parametrize(
+    'name,pattern,expected',
+    [
+        ('\\', R'[\\-a]', True),
+        ('_', R'[\\-a]', True),
+        ('5', R'[\\-a]', False),
+        ('A', R'[\\-a]', False),
+        ('\\', R'[\\-\\]', True),
+        ('A', R'[\\-\\]', False),
+        ('5', R'[0-\\]', True),
+        ('/', R'[0-\\]', False),
+        ('/', R'[\\]', True),
+        ('/', R'[\\-]', True)
+    ]
+)
+def test_windows_separator_range(name, pattern, expected):
+    """Test ranges which end in an escaped separator on Windows."""
+
+    assert fnmatch.fnmatch(name, pattern, flags=fnmatch.FORCEWIN | fnmatch.CASE) is expected
+    assert fnmatch.fnmatch(os.fsencode(name), os.fsencode(pattern), flags=fnmatch.FORCEWIN | fnmatch.CASE) is expected
