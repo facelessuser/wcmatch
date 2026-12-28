@@ -1472,7 +1472,9 @@ class WcParse(Generic[AnyStr]):
         """
 
         removed = False
-        first = result[-2]
+        # On Windows, an escaped backslash stands for both slashes, but as a range end it is only a backslash
+        result[-2] = first = result[-2][:2]
+        last = last[:2]
         v1 = ord(first[1:2] if len(first) > 1 else first)
         v2 = ord(last[1:2] if len(last) > 1 else last)
         if v2 < v1:
