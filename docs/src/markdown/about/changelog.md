@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+-   **FIX**: Avoid scanning the root or the next directory after `WcMatch` has received a `kill()` request.
 -   **FIX**: Speed up file name matching and filtering without `REALPATH`. These operations no longer allocate a
     separate matcher for each name.
 

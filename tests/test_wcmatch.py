@@ -703,6 +703,43 @@ def test_unc_root_filepathname(monkeypatch, as_bytes, trailing_separator):
     assert result == [os.path.join(root, name)]
 
 
+@pytest.mark.parametrize('when', ['early', 'scan', 'directory', 'file'])
+def test_abort_stops_scanning(tmp_path, monkeypatch, when):
+    """Do not scan the root or another directory after a kill request."""
+
+    (tmp_path / 'sub').mkdir()
+    (tmp_path / 'first.txt').touch()
+    walker = wcmatch.WcMatch(str(tmp_path), '*.txt', flags=wcmatch.RECURSIVE | wcmatch.HIDDEN)
+    scanned = []
+    scandir = os.scandir
+
+    def track(path):
+        """Record actual directory reads, not just the files returned."""
+
+        scanned.append(path)
+        if when == 'scan':
+            walker.kill()
+        return scandir(path)
+
+    def abort(base, name):
+        """Abort while validating a directory."""
+
+        walker.kill()
+        return True
+
+    monkeypatch.setattr(os, 'scandir', track)
+    if when == 'early':
+        walker.kill()
+    elif when == 'directory':
+        walker.on_validate_directory = abort
+
+    for _ in walker.imatch():
+        walker.kill()
+
+    assert walker.is_aborted()
+    assert len(scanned) == (0 if when == 'early' else 1)
+
+
 def test_falsy_skip_record(tmp_path):
     """Only None suppresses a skip record."""
 
