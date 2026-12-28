@@ -283,7 +283,7 @@ class WcMatch(Generic[AnyStr]):
 
         self._base_len = len(self._root_dir)
 
-        # os.walk scans a whole directory before yielding it.
+        # `os.walk` scans a whole directory before yielding it.
         if self.is_aborted():
             return
 

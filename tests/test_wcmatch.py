@@ -703,7 +703,7 @@ def test_unc_root_filepathname(monkeypatch, as_bytes, trailing_separator):
     assert result == [os.path.join(root, name)]
 
 
-@pytest.mark.parametrize('when', ['early', 'directory', 'file'])
+@pytest.mark.parametrize('when', ['early', 'scan', 'directory', 'file'])
 def test_abort_stops_scanning(tmp_path, monkeypatch, when):
     """Do not scan the root or another directory after a kill request."""
 
@@ -717,6 +717,8 @@ def test_abort_stops_scanning(tmp_path, monkeypatch, when):
         """Record actual directory reads, not just the files returned."""
 
         scanned.append(path)
+        if when == 'scan':
+            walker.kill()
         return scandir(path)
 
     def abort(base, name):
