@@ -5,6 +5,8 @@
 -   **FIX**: Avoid scanning the root or the next directory after `WcMatch` has received a `kill()` request.
 -   **FIX**: Speed up file name matching and filtering without `REALPATH`. These operations no longer allocate a
     separate matcher for each name.
+-   **FIX**: Fix a glob pattern with a Windows drive that ends with an escaped backslash, e.g. `C:\\@(a/b)`, escaping
+    the character after the drive, so an extended group there was split apart at its `/`.
 
 ## 13.0.2
 
