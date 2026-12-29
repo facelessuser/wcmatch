@@ -7,6 +7,8 @@
     separate matcher for each name.
 -   **FIX**: Fix a range with an escaped backslash as an end point on Windows without `PATHNAME`, e.g. `[\\-a]` also
     matching digits and uppercase letters, or `[0-\\]` also matching `/`.
+-   **FIX**: Keep `fnmatch` from splitting a pattern at a pipe inside a character set after an escaped backslash
+    on Windows when using `SPLIT`.
 
 ## 13.0.2
 
