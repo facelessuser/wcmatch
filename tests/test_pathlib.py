@@ -417,16 +417,18 @@ class TestExceptions(unittest.TestCase):
     def test_absolute_glob(self):
         """Test absolute patterns in `pathlib` glob."""
 
-        with self.assertRaises(ValueError):
-            p = pathlib.Path('wcmatch')
-            list(p.glob('/*'))
+        p = pathlib.Path('wcmatch')
+        for pattern in ('/*', r'\/*'):
+            with self.assertRaises(ValueError):
+                list(p.glob(pattern))
 
     def test_inverse_absolute_glob(self):
         """Test inverse absolute patterns in `pathlib` glob."""
 
-        with self.assertRaises(ValueError):
-            p = pathlib.Path('wcmatch')
-            list(p.glob('!/*', flags=pathlib.NEGATE))
+        p = pathlib.Path('wcmatch')
+        for pattern in ('!/*', r'!\/*'):
+            with self.assertRaises(ValueError):
+                list(p.glob(pattern, flags=pathlib.NEGATE))
 
 
 class TestComparisons(unittest.TestCase):

@@ -15,6 +15,8 @@
     `\U00110000`, with `RAWCHARS`.
 -   **FIX**: Keep `fnmatch` from splitting a pattern at a pipe inside a character set after an escaped backslash
     on Windows when using `SPLIT`.
+-   **FIX**: On non-Windows systems, treat a leading escaped slash as the root in `glob` and reject such absolute
+    patterns in `pathlib.Path.glob`.
 
 ## 13.0.2
 
