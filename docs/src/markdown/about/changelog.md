@@ -9,6 +9,8 @@
     matching digits and uppercase letters, or `[0-\\]` also matching `/`.
 -   **FIX**: Raise `SyntaxError`, as for other invalid character escapes, instead of `KeyError` for an unknown name in
     `\N{...}` with `RAWCHARS`.
+-   **FIX**: Keep `fnmatch` from splitting a pattern at a pipe inside a character set after an escaped backslash
+    on Windows when using `SPLIT`.
 
 ## 13.0.2
 
