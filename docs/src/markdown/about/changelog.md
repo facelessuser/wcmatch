@@ -7,6 +7,8 @@
     separate matcher for each name.
 -   **FIX**: Fix a range with an escaped backslash as an end point on Windows without `PATHNAME`, e.g. `[\\-a]` also
     matching digits and uppercase letters, or `[0-\\]` also matching `/`.
+-   **FIX**: Raise `SyntaxError`, as for other invalid character escapes, instead of `KeyError` for an unknown name in
+    `\N{...}` with `RAWCHARS`.
 
 ## 13.0.2
 

@@ -544,6 +544,9 @@ class TestFnMatchTranslate(unittest.TestCase):
         with pytest.raises(SyntaxError):
             fnmatch.translate(R'test\N{', flags=flags | fnmatch.R)
 
+        with pytest.raises(SyntaxError):
+            fnmatch.translate(R'test\N{BAD NAME}', flags=flags | fnmatch.R)
+
     def test_default_compile(self):
         """Test default with exclusion."""
 
