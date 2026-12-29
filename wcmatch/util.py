@@ -118,7 +118,10 @@ def norm_pattern(pattern: AnyStr, normalize: bool | None, is_raw_chars: bool) ->
         elif is_raw_chars and m.group(4):
             char = bytes([int(m.group(4), 8) & 0xFF]) if is_bytes else chr(int(m.group(4), 8))
         elif is_raw_chars and m.group(3):
-            char = bytes([int(m.group(3)[2:], 16)]) if is_bytes else chr(int(m.group(3)[2:], 16))
+            code = int(m.group(3)[2:], 16)
+            if code > sys.maxunicode:
+                raise SyntaxError(f"Invalid Unicode character {m.group(3)!r} at position {m.start(3):d}")
+            char = bytes([code]) if is_bytes else chr(code)
         elif is_raw_chars and not is_bytes and m.group(5):
             try:
                 char = unicodedata.lookup(m.group(5)[3:-1])

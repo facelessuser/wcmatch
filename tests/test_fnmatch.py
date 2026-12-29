@@ -551,6 +551,14 @@ class TestFnMatchTranslate(unittest.TestCase):
         with pytest.raises(SyntaxError):
             fnmatch.translate(R'test\N{BAD NAME}', flags=flags | fnmatch.R)
 
+        p1, p2 = fnmatch.translate(R'test\U0010ffff', flags=flags | fnmatch.R)
+        self.assertEqual(p1, ['^(?s:test\U0010ffff)\\Z'])
+        self.assertEqual(p2, [])
+
+        for value in ('00110000', 'ffffffff'):
+            with pytest.raises(SyntaxError):
+                fnmatch.translate(R'test\U' + value, flags=flags | fnmatch.R)
+
     def test_default_compile(self):
         """Test default with exclusion."""
 
