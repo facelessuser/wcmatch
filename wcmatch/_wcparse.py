@@ -940,7 +940,7 @@ class WcSplit(Generic[AnyStr]):
         self.pathname = bool(flags & PATHNAME)
         self.extend = bool(flags & EXTMATCH)
         self.unix = is_unix_style(flags)
-        self.bslash_abort = not self.unix
+        self.bslash_abort = self.pathname and not self.unix
         self.bad_sequence = -1
 
     def _sequence(self, i: util.StringIter) -> None:
