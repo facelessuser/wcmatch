@@ -2618,7 +2618,7 @@ class WcParse(Generic[AnyStr]):
                 self.consume_path_sep(i)
             elif drive is None and root_specified:
                 root_specified = True
-        elif self.pathname and pattern.startswith('/'):
+        elif self.pathname and pattern.startswith(('/', r'\/')):
             root_specified = True
 
         if self.no_abs and root_specified:

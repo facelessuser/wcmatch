@@ -1851,6 +1851,12 @@ class TestTrailingNewline(unittest.TestCase):
 class TestGlobPaths(unittest.TestCase):
     """Test `glob` paths."""
 
+    def test_escaped_root(self):
+        """An escaped leading slash still denotes the root."""
+
+        self.assertEqual(glob.glob(r'\/'), [os.sep])
+        self.assertEqual(glob.glob(br'\/'), [os.fsencode(os.sep)])
+
     @unittest.skipUnless(not sys.platform.startswith('win'), "Linux/Unix specific test")
     def test_root_unix(self):
         """Test that `glob` translates the root properly."""
