@@ -54,6 +54,10 @@ class TestFnMatch:
         [R'[!\\]', 'a', True, 0],
         [R'[!\\]', '\\', False, 0],
 
+        # SPLIT must keep a pipe inside a character set after an escaped backslash.
+        [R'[\\|x]', 'x', True, fnmatch.W],
+        [br'[\\|x]', b'|', True, fnmatch.W],
+
         # Test that filenames with newlines in them are handled correctly.
         ['foo*', 'foo\nbar', True, 0],
         ['foo*', 'foo\nbar\n', True, 0],
