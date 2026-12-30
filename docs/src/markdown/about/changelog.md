@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+-   **FIX**: Reject non-ASCII digits in hexadecimal and Unicode escapes with `RAWCHARS`. A malformed escape
+    could otherwise be interpreted as a wildcard.
+
 -   **FIX**: Avoid scanning the root or the next directory after `WcMatch` has received a `kill()` request.
 -   **FIX**: Speed up file name matching and filtering without `REALPATH`. These operations no longer allocate a
     separate matcher for each name.
