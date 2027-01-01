@@ -19,6 +19,8 @@
     on Windows when using `SPLIT`.
 -   **FIX**: On non-Windows systems, treat a leading escaped slash as the root in `glob` and reject such absolute
     patterns in `pathlib.Path.glob`.
+-   **FIX**: Avoid repeatedly searching and shifting the list of subdirectories when `WcMatch` excludes many
+    folders under the same parent.
 
 ## 13.0.2
 
