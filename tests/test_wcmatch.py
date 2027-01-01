@@ -740,6 +740,39 @@ def test_abort_stops_scanning(tmp_path, monkeypatch, when):
     assert len(scanned) == (0 if when == 'early' else 1)
 
 
+def test_prune_directories_in_one_pass(monkeypatch):
+    """Pruning a wide directory should not repeatedly search its remaining children."""
+
+    comparisons = 0
+
+    class Name(str):
+        """Count comparisons independently of filesystem and machine speed."""
+
+        __hash__ = str.__hash__
+
+        def __eq__(self, other):
+            nonlocal comparisons
+            comparisons += 1
+            return super().__eq__(other)
+
+    names = [Name(f'{kind}{i}') for i in range(32) for kind in ('keep', 'skip')]
+
+    def walk(root, followlinks):
+        """Like os.walk, descend into the directories left in the original list."""
+
+        dirs = names.copy()
+        yield root, dirs, []
+        for name in dirs:
+            yield os.path.join(root, name), [], ['file.txt']
+
+    monkeypatch.setattr(os, 'walk', walk)
+    flags = wcmatch.RECURSIVE | wcmatch.HIDDEN | wcmatch.SYMLINKS
+    walker = wcmatch.WcMatch('.', '*.txt', 'skip*', flags=flags)
+
+    assert walker.match() == [os.path.join('.', f'keep{i}', 'file.txt') for i in range(32)]
+    assert comparisons <= len(names)
+
+
 def test_falsy_skip_record(tmp_path):
     """Only None suppresses a skip record."""
 
