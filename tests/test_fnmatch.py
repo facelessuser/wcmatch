@@ -559,6 +559,13 @@ class TestFnMatchTranslate(unittest.TestCase):
             with pytest.raises(SyntaxError):
                 fnmatch.translate(R'test\U' + value, flags=flags | fnmatch.R)
 
+    def test_rawchars_non_ascii_hex_digits(self):
+        """Non-ASCII digits in an escape must not turn it into a wildcard."""
+
+        for pattern in ('\\x\uff12a', '\\u00\u0662a', '\\U000000\uff12a'):
+            with pytest.raises(SyntaxError):
+                fnmatch.fnmatch('file.txt', pattern, flags=fnmatch.R)
+
     def test_default_compile(self):
         """Test default with exclusion."""
 
