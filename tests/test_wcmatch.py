@@ -758,7 +758,7 @@ def test_prune_directories_in_one_pass(monkeypatch):
     names = [Name(f'{kind}{i}') for i in range(32) for kind in ('keep', 'skip')]
 
     def walk(root, followlinks):
-        """Like os.walk, descend into the directories left in the original list."""
+        """Like `os.walk`, descend into the directories left in the original list."""
 
         dirs = names.copy()
         yield root, dirs, []

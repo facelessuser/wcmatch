@@ -291,7 +291,7 @@ class WcMatch(Generic[AnyStr]):
             if self.is_aborted():
                 return
 
-            # os.walk uses this same list for descent. Keep accepted names in order
+            # `os.walk` uses this same list for descent. Keep accepted names in order
             # at the front, without searching and shifting the list for each exclusion.
             self._junctions.clear()
             kept = 0
