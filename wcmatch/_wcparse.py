@@ -273,10 +273,11 @@ _ONE_OR_MORE = r'+'
 _EOP = r'\Z'
 _PATH_EOP = r'(?:\Z|[{sep}])'
 # Divider between `globstar`. Can match start or end of pattern
-# in addition to slashes.
-_GLOBSTAR_DIV = r'(?:^|\Z|[{sep}]+)'
+# in addition to slashes. A run of slashes is only matched from its start,
+# otherwise it can be split between the `globstar` and the divider in many ways.
+_GLOBSTAR_DIV = r'(?:^|\Z|(?<![{sep}])[{sep}]+)'
 # A non-terminal globstar must stop at a directory boundary.
-_GLOBSTAR_DIV_DIR = r'(?:^|[{sep}]+)'
+_GLOBSTAR_DIV_DIR = r'(?:^|(?<![{sep}])[{sep}]+)'
 # Lookahead to see there is one character.
 _NEED_CHAR_PATH = r'(?=[^{sep}])'
 _NEED_CHAR = r'(?=.)'
@@ -2728,8 +2729,9 @@ class WcParse(Generic[AnyStr]):
         self._close_root(current)
         self.atomic_globstars(current)
 
-        # A trailing `globstar` divider or path separator already matches any trailing separators
-        if self.pathname and current[-1] not in (self.globstar_div, self.sep + _ONE_OR_MORE):
+        # A trailing `globstar` divider, which `need_dir` may follow, or path separator already matches any trailing
+        # separators
+        if self.pathname and current[-1] not in (self.globstar_div, self.need_dir, self.sep + _ONE_OR_MORE):
             current.append(_PATH_TRAIL.format(self.sep))
 
     def _parse(self, p: str) -> str:

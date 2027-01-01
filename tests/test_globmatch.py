@@ -2109,7 +2109,7 @@ class TestGlobMatchSpecial(unittest.TestCase):
 
         value = (
             [
-                '^(?s:(?:(?!(?:[/]|^)\\.).)*?(?:^|[/]+)' +
+                '^(?s:(?:(?!(?:[/]|^)\\.).)*?(?:^|(?<![/])[/]+)' +
                 '(?![/.])[\x00-\x7f][/]+stuff[/]+(?=[^/.])[^/]*?[/]*?)\\Z'
             ],
             []
@@ -2618,7 +2618,7 @@ class TestGlobMatchSpecial(unittest.TestCase):
 
         # The `globstar`s that are atomic do not wrap the pieces of the text that follows the last one.
         regex = glob.translate('**/src/**/test/**/*.py', flags=flags)[0][0]
-        self.assertTrue(regex.endswith('(?:^|[/]+)(?=[^/.])[^/]*?\\.py[/]*?)\\Z'))
+        self.assertTrue(regex.endswith('(?:^|(?<![/])[/]+)(?=[^/.])[^/]*?\\.py[/]*?)\\Z'))
         self.assertEqual(regex.count('(?>'), 2)
 
     def test_atomic_globstars_equivalence(self):
@@ -3691,6 +3691,45 @@ class TestPerformance(unittest.TestCase):
             self.assertLess(time.perf_counter() - start, 2)
 
         self.assertTrue(glob.globmatch(path[:-5] + 'x.js', '**/src/**/test/**/dist/**/*.js', flags=flags))
+
+    def test_performance_globstar_separator_run(self):
+        """Test performance of a `globstar` and a long run of separators in a path that is not matched."""
+
+        # These take many seconds if the run can be split between the `globstar` and what follows it
+        for sep, flag in (('/', glob.FORCEUNIX), ('/', glob.FORCEWIN), ('\\', glob.FORCEWIN)):
+            for pattern in (
+                '**/', 'src/**/', '**/**/', '**/src/**/', '**/*.py', 'src/**/*.py', '**/src/**/test/**/*.py'
+            ):
+                for extra in (0, glob.DOTMATCH, glob.CAPTURE, glob.REALPATH):
+                    with self.subTest(pattern=pattern, sep=sep, flag=flag, extra=extra):
+                        # Use the pattern directly as a path must exist to be matched with `REALPATH`
+                        regex = glob.translate(pattern, flags=glob.GLOBSTAR | flag | extra)[0][0]
+                        start = time.perf_counter()
+                        self.assertIsNone(re.compile(regex).fullmatch('src' + sep * 50000 + '!'))
+                        self.assertLess(time.perf_counter() - start, 2)
+
+    def test_globstar_separator_run_matches(self):
+        """Test that the number of separators next to a `globstar` does not change what is matched."""
+
+        flags = glob.GLOBSTAR | glob.FORCEUNIX
+        for pattern, parts, expected in (
+            ('**/', ('a', ''), True),
+            ('**/', ('', 'a', ''), True),
+            ('**/', ('a', 'b'), False),
+            ('a/**/', ('a', ''), True),
+            ('a/**/', ('a', 'b', ''), True),
+            ('a/**/', ('a', 'b'), False),
+            ('a/**/', ('a', '.b', ''), False),
+            ('**/b', ('', 'b'), True),
+            ('**/b', ('a', 'b', ''), True),
+            ('/**/b', ('', 'a', 'b'), True),
+            ('a/**/b', ('a', 'b'), True),
+            ('a/**/b/**/c', ('a', 'x', 'b', 'c'), True),
+            ('a/**/b/**/c', ('a', 'x', 'c'), False)
+        ):
+            for count in (1, 2, 3, 50):
+                with self.subTest(pattern=pattern, parts=parts, count=count):
+                    self.assertEqual(glob.globmatch(('/' * count).join(parts), pattern, flags=flags), expected)
 
     def test_performance_globstars_with_stars_and_number_ranges(self):
         """Test performance of multiple globstars separated by stars or number ranges in a path that is not matched."""
