@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 13.0.3
 
 -   **FIX**: Reject non-ASCII digits in hexadecimal and Unicode escapes with `RAWCHARS`. A malformed escape
     could otherwise be interpreted as a wildcard.
